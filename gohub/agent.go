@@ -94,6 +94,7 @@ var (
 type AgentClient struct {
 	m     *Machine
 	token string
+	store *Store
 }
 
 func (s *Store) Agent(m *Machine) (*AgentClient, error) {
@@ -101,11 +102,14 @@ func (s *Store) Agent(m *Machine) (*AgentClient, error) {
 	if err != nil {
 		return nil, &AgentError{Message: "The agent token for " + m.Name + " can't be decrypted (wrong APP_KEY?)."}
 	}
-	return &AgentClient{m: m, token: tok}, nil
+	return &AgentClient{m: m, token: tok, store: s}, nil
 }
 
 func (a *AgentClient) client() *http.Client {
 	if a.m.UseTLS && isPrivateHost(a.m.Host) {
+		if a.store != nil && a.m.ID != 0 {
+			return a.store.pinnedClient(a.m.ID) // self-signed: the certificate must match the one first seen
+		}
 		return agentHTTPInsecure
 	}
 	return agentHTTP

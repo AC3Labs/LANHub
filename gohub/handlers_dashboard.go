@@ -327,6 +327,10 @@ func (app *App) saveMachine(w http.ResponseWriter, r *http.Request) {
 		app.errorPage(w, r, 500, "Couldn't save the machine: "+err.Error())
 		return
 	}
+	// A new token, address or https setting: forget the remembered certificate (certpin.go)
+	if editing != nil && (token != "" || editing.Host != f.Host || editing.Port != f.Port || editing.UseTLS != f.UseTLS) {
+		app.store.ForgetCertPin(machineID)
+	}
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }
 
@@ -345,5 +349,6 @@ func (app *App) deleteMachine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app.store.db.Exec(`DELETE FROM machines WHERE id = ?`, id)
+	app.store.ForgetCertPin(id)
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
 }

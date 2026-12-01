@@ -45,6 +45,9 @@ func openStore(path string, enc *Encrypter) (*Store, error) {
 		expires_at INTEGER NOT NULL,
 		remember INTEGER NOT NULL DEFAULT 0
 	)`)
+	if err == nil {
+		_, err = db.Exec(certPinTable)
+	}
 	if err != nil {
 		return nil, err
 	}

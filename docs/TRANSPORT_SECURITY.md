@@ -9,8 +9,8 @@ question; applies to the PHP hub and any Go hub alike.
 |---|---|
 | Hub ↔ agent protocol | Plain HTTP on port 8765. TLS exists but is opt-in (`install-linux.sh --tls`, `use_tls` on the machine) and is **off on every machine**. |
 | Agent authentication | One static bearer token per agent, sent on **every** request in clear text. Anyone who can see one request can replay that token forever (until it's rotated). |
-| Token check | `authMiddleware` compares with `!=`, not constant-time. Minor on a LAN, trivial to fix (`subtle.ConstantTimeCompare`). |
-| TLS verification when on | The hub sets `verify => false` for private addresses, so even with TLS a machine on the LAN could impersonate an agent (no pinning). |
+| Token check | Constant-time (`subtle.ConstantTimeCompare`) since agent 1.4.1 (2026-12-01). |
+| TLS verification when on | Since hub 0.14.1.0 (2026-12-01) the Go hub **pins** each agent's certificate on first connection (trust on first use, `gohub/certpin.go`, table `go_machine_certs`) and refuses a different one before sending the token. Re-entering the agent token on the machine's settings, or changing its address/port/https setting, forgets the pin. Only applies to machines with TLS on. |
 | Agent scope | `allowed_roots` is supported but empty on both agents checked, so a token gives full access to every drive the agent's account can read and write. |
 | Windows firewall | The installer adds "LANHub Agent": inbound TCP 8765, **remote address Any, profile Any** (including *Public*). A laptop agent on hotel or café Wi-Fi accepts connections from that network. Confirmed on Studio Tower. |
 | Browser ↔ hub | Plain HTTP on `http://192.168.0.74:8000`. Logins and session cookies cross the LAN in clear text. |

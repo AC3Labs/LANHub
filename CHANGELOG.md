@@ -3,6 +3,21 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.14.1.0] - 2026-12-01
+
+Security fixes from the 2026-12-01 audit.
+
+### Fixed
+- The hub pins each agent's TLS certificate. Agents use self-signed
+  certificates, so the hub couldn't check them and a device on the LAN could
+  pose as an agent and collect its token. Now the hub remembers the
+  certificate the first time it connects (trust on first use, like SSH) and
+  refuses a different one before sending the token. Re-entering the agent's
+  token on the machine's settings (or changing its address, port or https
+  setting) accepts a new certificate. Only matters for machines with TLS on.
+  Tests: TestAgentCertificateIsPinned, TestSavingMachineWithTokenForgetsCertificate.
+- Agent 1.4.1 checks the token in constant time (it compared with `!=`).
+
 ## [0.14.0.0] - 2026-10-21
 
 ### Added

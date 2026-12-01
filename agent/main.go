@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"log"
 	"net"
@@ -19,7 +20,7 @@ import (
 	"time"
 )
 
-const agentVersion = "1.4.0"
+const agentVersion = "1.4.1"
 
 var logFilePath string
 
@@ -151,7 +152,7 @@ func authMiddleware(token string, next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.Header.Get("Authorization") != expected {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte(expected)) != 1 {
 			writeError(w, 401, "Invalid or missing agent token.")
 			return
 		}
