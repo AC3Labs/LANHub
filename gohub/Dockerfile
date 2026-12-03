@@ -11,8 +11,12 @@ COPY gohub/ ./
 # The agents for every platform, signed with LANHub's release key when the
 # build is given it (the agent_signing_key secret; see cmd/agentbundle).
 # Without it they're bundled unsigned: installable, but not pushed as updates.
+# AGENT_KEY_ID is a fingerprint of that key (never the key): a secret isn't part
+# of the build cache key, so without it a build after the key was added reused
+# the cached unsigned agents (0.14.1.0's re-run did). A new key = a new id = rebuilt.
+ARG AGENT_KEY_ID=unsigned
 RUN --mount=type=secret,id=agent_signing_key,required=false \
-    LANHUB_AGENT_SIGNING_KEY_FILE=/run/secrets/agent_signing_key go run ./cmd/agentbundle -agent /src/agent -out agentbuilds
+    AGENT_KEY_ID="$AGENT_KEY_ID" LANHUB_AGENT_SIGNING_KEY_FILE=/run/secrets/agent_signing_key go run ./cmd/agentbundle -agent /src/agent -out agentbuilds
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /lanhub-hub . && mkdir -p /empty
 
 FROM scratch

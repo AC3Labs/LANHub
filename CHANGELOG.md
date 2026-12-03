@@ -3,6 +3,16 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.14.1.1] - 2026-12-03
+
+### Fixed
+- The published hub image now carries agents signed with LANHub's release key,
+  so hubs can push agent updates. The image build reuses cached steps, and a
+  build secret doesn't count as a change, so the build after the key was added
+  reused the old unsigned agents. The signing step now also gets a fingerprint
+  of the key (a hash, not the key), so adding or changing the key re-signs them.
+- "Publish hub images" can be started by hand (Run workflow).
+
 ## [0.14.1.0] - 2026-12-01
 
 Security fixes from the 2026-12-01 audit.

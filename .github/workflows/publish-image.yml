@@ -21,6 +21,8 @@ on:
       - 'gohub/**'
       - 'agent/**'
       - '.github/workflows/publish-image.yml'
+  # "Run workflow" button, e.g. to rebuild after the signing key changes
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -44,6 +46,17 @@ jobs:
         id: version
         run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
 
+      # A fingerprint of the signing key (a hash, not the key) for the build:
+      # secrets don't count toward the build cache, so this is what makes a
+      # build with a new or newly added key re-sign the agents.
+      - name: Fingerprint the agent signing key
+        id: keyid
+        env:
+          KEY: ${{ secrets.LANHUB_AGENT_SIGNING_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then echo "id=$(printf '%s' "$KEY" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          else echo "::warning::LANHUB_AGENT_SIGNING_KEY isn't set: the hub's agents are bundled unsigned."; echo "id=unsigned" >> "$GITHUB_OUTPUT"; fi
+
       # The hub carries the agents (from agent/), signed with the release
       # key; agents only accept updates signed with it.
       - uses: docker/build-push-action@v6
@@ -55,6 +68,7 @@ jobs:
           build-args: |
             LANHUB_VERSION=${{ steps.version.outputs.version }}
             LANHUB_REVISION=${{ github.sha }}
+            AGENT_KEY_ID=${{ steps.keyid.outputs.id }}
           push: true
           # Hardcoded lowercase: GHCR image names must be lowercase, and
           # ${{ github.repository_owner }} would resolve to "AC3Labs".
