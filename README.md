@@ -51,7 +51,7 @@ See `docs/AGENT_API.md` for the full hub↔agent wire contract.
 ## Requirements
 
 - An x86-64 (Intel/AMD) Linux server for the hub, with either Docker or
-  systemd (most Linux distributions; see [Without Docker](#without-docker)).
+  systemd (most Linux distributions; see [the easy way](#the-easy-way-one-command-no-docker)).
 - Nothing extra on the machines you want to browse — the agent is a
   single static binary (Windows and Linux, `agent/dist/`).
 - Optional: an SMTP account for outgoing mail (inviting other people,
@@ -60,7 +60,69 @@ See `docs/AGENT_API.md` for the full hub↔agent wire contract.
 
 ## Setup
 
-### 1. Run the hub
+### 1. Install the hub
+
+#### The easy way: one command (no Docker)
+
+You need a computer running Linux that stays on (a spare PC, a mini PC or a
+server; Ubuntu, Debian, Fedora and most others work, 64-bit Intel/AMD).
+Nothing else needs to be installed first.
+
+1. Open a terminal on that computer (or connect to it with SSH).
+2. Copy this line, paste it into the terminal, and press **Enter**:
+
+   ```
+   curl -fsSL https://github.com/AC3Labs/LANHub/releases/latest/download/install-hub.sh | sudo bash
+   ```
+
+   If it asks for a password, type your own login password (nothing shows
+   while you type; that's normal) and press **Enter**.
+3. Answer its questions. Each one already has a good answer filled in, so
+   you can just press **Enter**: the port, whether to turn on video
+   previews, and (if your firewall is on) whether to let the other
+   computers on your network in.
+4. When it says **LANHub is installed and running**, open the address it
+   shows (like `http://192.168.1.20:8949`) in a web browser on any computer
+   on your network. Create your admin account there, and LANHub walks you
+   through setting up an authenticator app on your phone.
+
+That's all. LANHub starts by itself whenever the computer starts. Then go
+on to step 2 below to add your computers.
+
+Prefer to download first? Get `install-hub.sh` from the
+[latest release](https://github.com/AC3Labs/LANHub/releases/latest) and run
+`sudo bash install-hub.sh`.
+
+**Updating:** in LANHub, open **Settings → Updates**, or run the same
+command again. Your data and settings are kept, and the database is backed
+up first. **Removing:** run it with `--uninstall` on the end
+(`... | sudo bash -s -- --uninstall`); it asks whether to keep your data.
+
+<details>
+<summary>Details for people who want them</summary>
+
+- **What it does:** downloads the hub and LANHub Media from the latest
+  release, checks them against the release's checksums, installs ffmpeg for
+  video previews, and starts both as system services. Neither runs as root:
+  the hub runs as a `lanhub` user, and LANHub Media (which reads videos with
+  ffmpeg) as a separate `lanhub-media` user that can't see the hub's data.
+  Both run with systemd's sandboxing turned on.
+- **Data:** `/var/lib/lanhub` (database, encryption key). Back this up.
+- **Optional settings:** `/etc/lanhub/hub.env` (`NTFY_TOPIC`, `APP_URL`, …),
+  then `sudo systemctl restart lanhub`.
+- **Logs:** `journalctl -u lanhub -f`
+- **Admin commands:** `sudo lanhub reset-authenticator EMAIL`,
+  `sudo lanhub create-admin -name NAME -email EMAIL -password PASSWORD`
+- **Options** (after `sudo bash -s --`): `--yes` (no questions, use the
+  defaults), `--port N`, `--no-media`, `--version v0.15.1.0`, `--uninstall`,
+  `--uninstall --purge` (also delete the data, without asking).
+- If ffmpeg can't be installed from your distribution's packages, the
+  installer turns video previews off; install ffmpeg yourself and run it
+  again to turn them on.
+
+</details>
+
+#### With Docker
 
 You only need one file, `docker-compose.yml`, and you don't have to edit it.
 You don't need to clone this repo, create a `.env` file, or generate any
@@ -111,42 +173,6 @@ EMAIL -password PASSWORD`.)
   Raspberry Pi or other ARM device). Only x86-64 is published right now.
 - Anything else: run `docker compose logs hub`. The hub explains what's
   wrong in plain language, either in that log or on the page itself.
-
-#### Without Docker
-
-On a Linux server with systemd (Ubuntu, Debian, Fedora and most others),
-one command installs the hub as a regular service:
-
-```
-curl -fsSL https://github.com/AC3Labs/LANHub/releases/latest/download/install-hub.sh | sudo bash
-```
-
-Then open `http://<your-server's-IP>:8949` and create your account, the
-same as above. The installer downloads the hub and LANHub Media from the
-latest release, checks them against the release's checksums, installs
-ffmpeg for video previews, and starts both as services that come back after
-a reboot. Neither runs as root: the hub runs as a `lanhub` user, and LANHub
-Media (which reads videos with ffmpeg) as a separate `lanhub-media` user that
-can't see the hub's data. Both run with systemd's sandboxing turned on.
-
-- **Data:** `/var/lib/lanhub` (database, encryption key). Back this up.
-- **Your settings:** `/etc/lanhub/hub.env` (`NTFY_TOPIC`, `APP_URL`, …),
-  then `sudo systemctl restart lanhub`.
-- **Logs:** `journalctl -u lanhub -f`
-- **Admin commands:** `sudo lanhub create-admin -name NAME -email EMAIL -password PASSWORD`,
-  `sudo lanhub reset-authenticator EMAIL`
-- **Updating:** **Settings → Updates** works the same as with Docker, or run
-  the install command again. Either way your data is kept, and the
-  installer backs up the database first (`/var/lib/lanhub/backups`).
-- **Removing:** run it with `--uninstall` (keeps your data) or
-  `--uninstall --purge` (deletes everything).
-
-Options go after `sudo bash -s --`, for example
-`curl -fsSL …/install-hub.sh | sudo bash -s -- --port 8950 --no-media`:
-`--port N` (default 8949), `--no-media` (skip LANHub Media and ffmpeg),
-`--version v0.15.0.1` (a specific release). If ffmpeg can't be installed
-from your distribution's packages, the installer skips LANHub Media;
-install ffmpeg yourself and run it again to add it.
 
 ### 2. Install an agent on each machine you want to browse
 

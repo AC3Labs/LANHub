@@ -3,6 +3,37 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.15.1.0] - 2026-12-08
+
+### Changed
+- The installer now walks you through the install, like setting up
+  WordPress: it explains what it's about to do, asks a few plain questions
+  (each with a good answer already filled in, so pressing Enter is enough),
+  shows a summary, and then does everything by itself. It works the same
+  when pasted as one line (`curl ... | sudo bash`) or run from a downloaded
+  file (`sudo bash install-hub.sh`).
+  - **Port:** suggests a free one; if the one you type is in use, it says
+    so and suggests another.
+  - **Video previews:** asks whether to turn them on, and installs ffmpeg
+    itself.
+  - **Firewall:** if the server's firewall (ufw or firewalld) is on, offers
+    to let the computers on your network reach LANHub, and does it.
+  - **Finish:** shows the exact address to open in a browser, where you
+    create your admin account, and what to do next (add your computers).
+- Run without `sudo` from a downloaded file, it asks for the administrator
+  password and carries on, instead of stopping. Pasted without `sudo`, it
+  shows the exact line to copy instead.
+- If `curl` is missing, the installer installs it.
+- Running it again on a server that already has LANHub asks one question,
+  "Update LANHub now?", and keeps everything else as it was.
+- `--uninstall` asks before removing anything, then asks separately whether
+  to delete your data (the answer is no unless you say yes).
+- Messages are in plain language, with a check mark for each step that
+  worked and, when something goes wrong, what to do about it.
+- `--yes` skips every question and uses the defaults, for scripts.
+- README: installing is now step by step for someone new to Linux, with the
+  one-line install first and Docker second.
+
 ## [0.15.0.1] - 2026-12-08
 
 Security fixes from a review of 0.15.0.0 before its release. They only
@@ -68,10 +99,9 @@ existing install is affected.
   hub and LANHub Media, restarts into them, and goes back to the installed
   version by itself if the new one doesn't start. The page explains
   updating without mentioning Docker.
-- Each version tag now gets a GitHub release with the installer, the hub
-  and LANHub Media programs and their checksums
-  (`.github/workflows/release.yml`). The installer downloads from the
-  newest release.
+- Each new version now appears on LANHub's GitHub Releases page with the
+  installer and the programs it downloads. This happens automatically when
+  a version is published; there's nothing for you to set up or edit.
 - README: a "Without Docker" section.
 
 ### Fixed

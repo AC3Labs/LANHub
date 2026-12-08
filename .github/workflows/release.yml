@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes a GitHub release for each version tag (v0.15.0.1 and so on) with
+# Publishes a GitHub release for each version tag (v0.15.1.0 and so on) with
 # the ready-made programs for installing LANHub without Docker:
 #
 #   install-hub.sh                 the installer (curl ... | sudo bash)
@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag to release, like v0.15.0.1
+        description: Tag to release, like v0.15.1.0
         required: true
 
 permissions:
