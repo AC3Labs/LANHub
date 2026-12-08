@@ -19,6 +19,7 @@ type Config struct {
 	AppURL    string // used in invitation links when set
 	Version   string
 	DirectOff bool // LANHUB_DIRECT_TRANSFERS=false: always relay through the hub
+	Native    bool // LANHUB_INSTALL=native: installed by install-hub.sh as a system service, not in Docker
 
 	MediaURL        string // LANHub Media service, e.g. http://192.168.0.70:8960
 	MediaSecret     string // shared with it
@@ -31,14 +32,16 @@ type Config struct {
 // volume LANHub Media reads too). Set values always win.
 func (c *Config) fillSecrets() error {
 	if c.AppKey == "" {
-		k, err := secretFile(filepath.Join(filepath.Dir(c.DBPath), "app.key"), newAppKey)
+		k, err := secretFile(filepath.Join(filepath.Dir(c.DBPath), "app.key"), newAppKey, 0o600)
 		if err != nil {
 			return fmt.Errorf("APP_KEY isn't set and one couldn't be saved: %w", err)
 		}
 		c.AppKey = k
 	}
 	if c.MediaSecret == "" && c.MediaSecretFile != "" && c.MediaURL != "" {
-		s, err := secretFile(c.MediaSecretFile, newMediaSecret)
+		// Group-readable: on a native install LANHub Media runs as its own user
+		// in the file's group, so a fault in ffmpeg can't reach the hub's data.
+		s, err := secretFile(c.MediaSecretFile, newMediaSecret, 0o640)
 		if err != nil {
 			return fmt.Errorf("MEDIA_SECRET isn't set and one couldn't be saved: %w", err)
 		}
@@ -80,6 +83,7 @@ func loadConfig() Config {
 		AppURL:    strings.TrimRight(get("APP_URL", ""), "/"),
 		Version:   hubVersion,
 		DirectOff: !direct,
+		Native:    strings.EqualFold(get("LANHUB_INSTALL", ""), "native"),
 
 		MediaURL:        get("MEDIA_URL", ""),
 		MediaSecret:     get("MEDIA_SECRET", ""),

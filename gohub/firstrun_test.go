@@ -21,6 +21,14 @@ func TestNewInstallCreatesDatabaseAndKeys(t *testing.T) {
 	if len(cfg.MediaSecret) != 64 {
 		t.Fatalf("media secret %q", cfg.MediaSecret)
 	}
+	// The encryption key is the hub's alone; the media secret is also read by
+	// LANHub Media, which runs as its own user (in the file's group) when
+	// installed without Docker.
+	for path, want := range map[string]os.FileMode{filepath.Join(dir, "app.key"): 0o600, cfg.MediaSecretFile: 0o640} {
+		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm()&^0o022 != want&^0o022 || fi.Mode().Perm()&0o007 != 0 {
+			t.Fatalf("%s: mode %v, want %v (%v)", filepath.Base(path), fi.Mode().Perm(), want, err)
+		}
+	}
 	st, err := openStore(cfg.DBPath, enc)
 	if err != nil {
 		t.Fatalf("open new database: %v", err)

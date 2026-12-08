@@ -399,8 +399,11 @@ func fileSHA256(path string) string {
 func hubUpdateDir(dbPath string) string { return filepath.Join(filepath.Dir(dbPath), "update", "hub") }
 
 // stagedHubToRun decides, at start-up, whether to hand over to a staged hub.
-// It returns the program to exec, or "" to carry on with this one.
-func stagedHubToRun(dir, running string) string {
+// It returns the program to exec, or "" to carry on with this one. An admin
+// command (create-admin and so on) also runs the staged hub, but doesn't count
+// as one of its start attempts: three commands would otherwise mark a working
+// update as failed.
+func stagedHubToRun(dir, running string, command bool) string {
 	if os.Getenv("LANHUB_STAGED") == "1" {
 		return "" // already the staged program
 	}
@@ -426,6 +429,9 @@ func stagedHubToRun(dir, running string) string {
 		writeStaged(dir, m)
 		log.Printf("update: %s %s", m.Version, m.FailedReason)
 		return ""
+	}
+	if command {
+		return bin
 	}
 	m.Attempts++
 	writeStaged(dir, m)

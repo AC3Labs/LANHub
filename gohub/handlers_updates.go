@@ -11,7 +11,7 @@ import (
 
 type updatesData struct {
 	Current, ImageVersion       string
-	Staged                      bool
+	Staged, Native              bool
 	MediaVersion, MediaError    string
 	MediaUpdatable              bool
 	Latest, Published           string
@@ -28,6 +28,7 @@ type updatesData struct {
 func (app *App) updatesView(r *http.Request) *updatesData {
 	s := app.store.Setting
 	d := &updatesData{Current: hubVersion, ImageVersion: imageVersion(), Staged: os.Getenv("LANHUB_STAGED") == "1",
+		Native: app.cfg.Native,
 		Latest: app.upd.latest(), Published: s("update_latest"), CheckedAt: s("update_checked_at"), CheckError: s("update_check_error"),
 		Notes: s("update_notes"), LastResult: s("update_last_result"), AutoCheck: s("update_auto_check") != "0", Email: s("update_email") != "0",
 		MailConfigured: app.mailer.Configured(), SchedulerOn: app.cfg.Scheduler, MediaUpdatable: app.upd.mediaDir != "",

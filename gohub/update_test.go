@@ -201,15 +201,24 @@ func TestStagedHubStartupRules(t *testing.T) {
 	}
 
 	stage(stagedManifest{Version: "0.13.0.0"})
-	if got := stagedHubToRun(dir, "0.12.0.0"); got != bin {
+	if got := stagedHubToRun(dir, "0.12.0.0", false); got != bin {
 		t.Fatalf("newer staged hub not chosen: %q", got)
 	}
 	if m := readStaged(dir); m.Attempts != 1 {
 		t.Fatalf("attempts = %d", m.Attempts)
 	}
+	// An admin command runs the staged hub too, without using up a start.
+	for i := 0; i < stagedFailAfter+1; i++ {
+		if got := stagedHubToRun(dir, "0.12.0.0", true); got != bin {
+			t.Fatalf("an admin command didn't run the staged hub: %q", got)
+		}
+	}
+	if m := readStaged(dir); m.Attempts != 1 || m.Failed {
+		t.Fatalf("admin commands counted as start attempts: %+v", m)
+	}
 
 	stage(stagedManifest{Version: "0.13.0.0", Attempts: stagedFailAfter})
-	if got := stagedHubToRun(dir, "0.12.0.0"); got != "" {
+	if got := stagedHubToRun(dir, "0.12.0.0", false); got != "" {
 		t.Fatal("a hub that failed three starts was tried again")
 	}
 	if m := readStaged(dir); !m.Failed || !strings.Contains(m.FailedReason, "0.12.0.0") {
@@ -218,13 +227,13 @@ func TestStagedHubStartupRules(t *testing.T) {
 
 	stage(stagedManifest{Version: "0.13.0.0"})
 	os.WriteFile(bin, []byte("corrupted"), 0o755)
-	if got := stagedHubToRun(dir, "0.12.0.0"); got != "" || !readStaged(dir).Failed {
+	if got := stagedHubToRun(dir, "0.12.0.0", false); got != "" || !readStaged(dir).Failed {
 		t.Fatal("a staged hub that doesn't match its checksum was run")
 	}
 
 	os.WriteFile(bin, []byte("new hub"), 0o755)
 	stage(stagedManifest{Version: "0.12.0.0"})
-	if got := stagedHubToRun(dir, "0.12.0.0"); got != "" {
+	if got := stagedHubToRun(dir, "0.12.0.0", false); got != "" {
 		t.Fatal("ran a staged hub that isn't newer than the image")
 	}
 	if _, err := os.Stat(dir); err == nil {
@@ -235,7 +244,7 @@ func TestStagedHubStartupRules(t *testing.T) {
 	os.WriteFile(bin, []byte("new hub"), 0o755)
 	stage(stagedManifest{Version: "0.13.0.0"})
 	t.Setenv("LANHUB_STAGED", "1")
-	if got := stagedHubToRun(dir, "0.13.0.0"); got != "" {
+	if got := stagedHubToRun(dir, "0.13.0.0", false); got != "" {
 		t.Fatal("the staged hub tried to exec itself")
 	}
 }
@@ -417,5 +426,32 @@ func TestLoginReturnsToTheIntendedPageOnly(t *testing.T) {
 		if got := safeIntended(in); got != want {
 			t.Errorf("safeIntended(%q) = %q", in, got)
 		}
+	}
+}
+
+func TestUpdatesTabExplainsANativeInstall(t *testing.T) {
+	h := newTestHub(t)
+	h.user("admin@example.com", true)
+	admin := h.client()
+	admin.login("admin@example.com")
+	if _, body := admin.get("/settings?tab=updates"); !strings.Contains(body, "docker compose pull") || strings.Contains(body, "install command again") {
+		t.Fatal("a Docker hub should explain updating with docker compose")
+	}
+	h.app.cfg.Native = true
+	_, body := admin.get("/settings?tab=updates")
+	if strings.Contains(body, "docker compose") || !strings.Contains(body, "install command again") || !strings.Contains(body, "goes back to the installed version") {
+		t.Fatal("a native install still talks about Docker on the Updates tab")
+	}
+}
+
+func TestNativeInstallIsReadFromTheEnvironment(t *testing.T) {
+	t.Setenv("LANHUB_ENV_FILE", "")
+	t.Setenv("LANHUB_INSTALL", "native")
+	if !loadConfig().Native {
+		t.Fatal("LANHUB_INSTALL=native wasn't read")
+	}
+	t.Setenv("LANHUB_INSTALL", "")
+	if loadConfig().Native {
+		t.Fatal("a hub without LANHUB_INSTALL counts as native")
 	}
 }

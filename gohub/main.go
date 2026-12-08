@@ -22,7 +22,7 @@ func main() {
 	}
 	cfg := loadConfig()
 	// A newer hub installed from Settings → Updates takes over from here.
-	if bin := stagedHubToRun(hubUpdateDir(cfg.DBPath), hubVersion); bin != "" {
+	if bin := stagedHubToRun(hubUpdateDir(cfg.DBPath), hubVersion, len(os.Args) > 1); bin != "" {
 		if err := execStaged(bin); err != nil {
 			log.Printf("update: couldn't start the installed update: %v", err)
 		}
@@ -84,8 +84,8 @@ func main() {
 	if restartInto != "" {
 		store.db.Close()
 		err := execStaged(restartInto)
-		// Exec only returns on failure. Exiting lets Docker restart the
-		// container, and start-up tries the staged hub again.
+		// Exec only returns on failure. Exiting lets Docker (or systemd, on a
+		// native install) restart the hub, and start-up tries the staged hub again.
 		log.Fatalf("update: couldn't restart into the new hub: %v", err)
 	}
 	os.Exit(0)

@@ -53,7 +53,7 @@ func createSchema(db *sql.DB) error {
 
 // secretFile returns the secret saved at path, creating it with make() if
 // there isn't one yet. The file is only readable by the hub's own user.
-func secretFile(path string, make func() string) (string, error) {
+func secretFile(path string, make func() string, mode os.FileMode) (string, error) {
 	b, err := os.ReadFile(path)
 	if err == nil && strings.TrimSpace(string(b)) != "" {
 		return strings.TrimSpace(string(b)), nil
@@ -62,9 +62,9 @@ func secretFile(path string, make func() string) (string, error) {
 		return "", err
 	}
 	v := make()
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if errors.Is(err, fs.ErrExist) { // another start won the race; use theirs
-		return secretFile(path, make)
+		return secretFile(path, make, mode)
 	}
 	if err != nil {
 		return "", err

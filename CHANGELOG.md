@@ -3,6 +3,82 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.15.0.1] - 2026-12-08
+
+Security fixes from a review of 0.15.0.0 before its release. They only
+affect installs without Docker; 0.15.0.0 was never published, so no
+existing install is affected.
+
+### Security
+- The installer could be used to take over the server. It runs as root and
+  created folders, copied the database backup and removed old backups
+  inside `/var/lib/lanhub`, which the hub's own user owns. Someone who had
+  broken into the hub could replace a folder there with a link to a system
+  folder (for example `/etc`), and the next install or update would have
+  handed that folder to the hub's user. Root now only creates the top-level
+  folders; everything inside them runs as the service's own user, and links
+  are never followed when backing up.
+- LANHub Media ran as the same user as the hub. ffmpeg reads videos from
+  every connected machine, so a booby-trapped video that broke ffmpeg could
+  have read the hub's database and encryption key, and with them every
+  agent's token. Media now runs as a separate `lanhub-media` user with its
+  own folder (`/var/lib/lanhub-media`) and can't read the hub's data, the
+  same separation the Docker containers have. The hub creates the shared
+  Media secret readable by that user's group (0640); Docker installs are
+  unaffected.
+- Both services run with much tighter systemd sandboxing: no extra
+  permissions, private devices for the hub, a limited set of system calls,
+  restricted network types, protected kernel settings, and private files by
+  default (`systemd-analyze security`: hub 1.7, Media 3.3, both "OK").
+- Downloads are HTTPS only, including GitHub's redirect to its download
+  server, so a redirect can't downgrade them to plain HTTP.
+- The release workflow only builds real version tags that exist in the
+  repository, and no longer forces each release to be marked Latest, so
+  re-running an old tag can't send new installs an older version.
+
+### Fixed
+- Installing on a port below 1024 (such as 80) failed, because the hub had
+  no permission to use it. It now gets that one permission, and only then.
+
+## [0.15.0.0] - 2026-12-08
+
+### Added
+- Install the hub without Docker. On a Linux server with systemd (Ubuntu,
+  Debian, Fedora and most others), one command installs it as a service:
+  `curl -fsSL https://github.com/AC3Labs/LANHub/releases/latest/download/install-hub.sh | sudo bash`.
+  It downloads the hub and LANHub Media from the latest release, checks
+  them against the release's checksums, installs ffmpeg for video
+  previews, creates a `lanhub` user, keeps data in `/var/lib/lanhub` and
+  your settings in `/etc/lanhub/hub.env`, and starts both as services that
+  come back after a reboot. Then open `http://<server>:8949` and create
+  your account, the same as with Docker.
+- Running the install command again updates LANHub. It backs up the
+  database first (keeping the newest five in `/var/lib/lanhub/backups`),
+  keeps your port and settings, and won't install an older version over a
+  newer one unless you add `--force`.
+- Installer options: `--port N`, `--no-media` (skip LANHub Media and
+  ffmpeg), `--version vX` (a specific release), `--uninstall` (keeps your
+  data) and `--uninstall --purge` (removes everything). It stops with a
+  clear message if the port is taken, it isn't run as root, the server
+  isn't x86-64 or doesn't use systemd, or a download doesn't match its
+  checksum, and changes nothing in those cases.
+- `sudo lanhub ...` runs the admin commands (`create-admin`,
+  `reset-authenticator`, `check-mail`) as the hub's user with its settings.
+- Settings → Updates works on these installs too: it downloads the new
+  hub and LANHub Media, restarts into them, and goes back to the installed
+  version by itself if the new one doesn't start. The page explains
+  updating without mentioning Docker.
+- Each version tag now gets a GitHub release with the installer, the hub
+  and LANHub Media programs and their checksums
+  (`.github/workflows/release.yml`). The installer downloads from the
+  newest release.
+- README: a "Without Docker" section.
+
+### Fixed
+- Running an admin command (create-admin, reset-authenticator, check-mail)
+  after an update from Settings → Updates counted as a failed start of the
+  new version, so three of them made the hub go back to the old one.
+
 ## [0.14.1.1] - 2026-12-03
 
 ### Fixed

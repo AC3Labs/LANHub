@@ -37,7 +37,8 @@ See `docs/AGENT_API.md` for the full hub↔agent wire contract.
 ## Architecture
 
 - **`gohub/`** — the hub: a single Go program (about 15 MB image) that
-  serves the web app you open in a browser. Runs in Docker.
+  serves the web app you open in a browser. Runs in Docker, or directly on
+  a Linux server with the one-line installer (`gohub/install/install-hub.sh`).
 - **`gohub/cmd/lanhub-media`** — LANHub Media, an optional second container
   (ffmpeg) that lets the Explorer preview nearly any video.
 - **`hub/`** — the previous hub (Laravel + Livewire), kept for reference
@@ -49,7 +50,8 @@ See `docs/AGENT_API.md` for the full hub↔agent wire contract.
 
 ## Requirements
 
-- Docker on an x86-64 (Intel/AMD) server, for the hub.
+- An x86-64 (Intel/AMD) Linux server for the hub, with either Docker or
+  systemd (most Linux distributions; see [Without Docker](#without-docker)).
 - Nothing extra on the machines you want to browse — the agent is a
   single static binary (Windows and Linux, `agent/dist/`).
 - Optional: an SMTP account for outgoing mail (inviting other people,
@@ -109,6 +111,42 @@ EMAIL -password PASSWORD`.)
   Raspberry Pi or other ARM device). Only x86-64 is published right now.
 - Anything else: run `docker compose logs hub`. The hub explains what's
   wrong in plain language, either in that log or on the page itself.
+
+#### Without Docker
+
+On a Linux server with systemd (Ubuntu, Debian, Fedora and most others),
+one command installs the hub as a regular service:
+
+```
+curl -fsSL https://github.com/AC3Labs/LANHub/releases/latest/download/install-hub.sh | sudo bash
+```
+
+Then open `http://<your-server's-IP>:8949` and create your account, the
+same as above. The installer downloads the hub and LANHub Media from the
+latest release, checks them against the release's checksums, installs
+ffmpeg for video previews, and starts both as services that come back after
+a reboot. Neither runs as root: the hub runs as a `lanhub` user, and LANHub
+Media (which reads videos with ffmpeg) as a separate `lanhub-media` user that
+can't see the hub's data. Both run with systemd's sandboxing turned on.
+
+- **Data:** `/var/lib/lanhub` (database, encryption key). Back this up.
+- **Your settings:** `/etc/lanhub/hub.env` (`NTFY_TOPIC`, `APP_URL`, …),
+  then `sudo systemctl restart lanhub`.
+- **Logs:** `journalctl -u lanhub -f`
+- **Admin commands:** `sudo lanhub create-admin -name NAME -email EMAIL -password PASSWORD`,
+  `sudo lanhub reset-authenticator EMAIL`
+- **Updating:** **Settings → Updates** works the same as with Docker, or run
+  the install command again. Either way your data is kept, and the
+  installer backs up the database first (`/var/lib/lanhub/backups`).
+- **Removing:** run it with `--uninstall` (keeps your data) or
+  `--uninstall --purge` (deletes everything).
+
+Options go after `sudo bash -s --`, for example
+`curl -fsSL …/install-hub.sh | sudo bash -s -- --port 8950 --no-media`:
+`--port N` (default 8949), `--no-media` (skip LANHub Media and ffmpeg),
+`--version v0.15.0.1` (a specific release). If ffmpeg can't be installed
+from your distribution's packages, the installer skips LANHub Media;
+install ffmpeg yourself and run it again to add it.
 
 ### 2. Install an agent on each machine you want to browse
 

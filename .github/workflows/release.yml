@@ -1,0 +1,109 @@
+name: Release
+
+# Publishes a GitHub release for each version tag (v0.15.0.1 and so on) with
+# the ready-made programs for installing LANHub without Docker:
+#
+#   install-hub.sh                 the installer (curl ... | sudo bash)
+#   lanhub-hub-linux-amd64         the hub
+#   lanhub-media-linux-amd64       LANHub Media (video previews)
+#   SHA256SUMS                     checksums the installer checks
+#
+# The installer downloads from releases/latest/download/, so the newest
+# release is what new installs get. Docker images are published separately
+# (publish-image.yml).
+
+on:
+  push:
+    tags: ['v*']
+  # "Run workflow" button, to (re)publish a tag's release by hand
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to release, like v0.15.0.1
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          # The same Go the Docker images build with.
+          go-version: '1.27.3'
+          cache-dependency-path: |
+            gohub/go.sum
+            agent/go.sum
+
+      - name: Check the tag matches VERSION
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+){3}$ ]] || { echo "::error::$TAG isn't a version tag"; exit 1; }
+          git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "::error::$TAG isn't a tag in this repository"; exit 1; }
+          [ "$TAG" = "v$(cat VERSION)" ] || { echo "::error::tag $TAG doesn't match VERSION $(cat VERSION)"; exit 1; }
+
+      # The hub carries the agents, signed with the release key, exactly as
+      # the hub image does (gohub/Dockerfile).
+      - name: Bundle the signed agents
+        working-directory: gohub
+        env:
+          LANHUB_AGENT_SIGNING_KEY: ${{ secrets.LANHUB_AGENT_SIGNING_KEY }}
+        run: |
+          [ -n "$LANHUB_AGENT_SIGNING_KEY" ] || echo "::warning::LANHUB_AGENT_SIGNING_KEY isn't set: the hub's agents are bundled unsigned."
+          go run ./cmd/agentbundle -agent ../agent -out agentbuilds
+
+      - name: Build
+        working-directory: gohub
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          version="$(cat ../VERSION)"
+          mkdir -p ../release
+          go build -trimpath -ldflags "-s -w" -o ../release/lanhub-hub-linux-amd64 .
+          go build -trimpath -ldflags "-s -w -X main.version=$version" -o ../release/lanhub-media-linux-amd64 ./cmd/lanhub-media
+          cp install/install-hub.sh ../release/install-hub.sh
+          [ "$(../release/lanhub-hub-linux-amd64 --version)" = "$version" ] || { echo "::error::the hub doesn't report $version"; exit 1; }
+          [ "$(../release/lanhub-media-linux-amd64 --version)" = "$version" ] || { echo "::error::LANHub Media doesn't report $version"; exit 1; }
+          cd ../release && sha256sum lanhub-hub-linux-amd64 lanhub-media-linux-amd64 install-hub.sh > SHA256SUMS && cat SHA256SUMS
+
+      - name: Release notes from the changelog
+        run: |
+          version="${TAG#v}"
+          awk -v v="$version" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }' CHANGELOG.md > release/notes.md
+          {
+            echo
+            echo "**Install without Docker** (64-bit Intel/AMD Linux with systemd):"
+            echo
+            echo '```'
+            echo 'curl -fsSL https://github.com/AC3Labs/LANHub/releases/latest/download/install-hub.sh | sudo bash'
+            echo '```'
+            echo
+            echo "Docker: see the README; the images are ghcr.io/ac3labs/lanhub:hub and :media."
+          } >> release/notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd release
+          files="install-hub.sh lanhub-hub-linux-amd64 lanhub-media-linux-amd64 SHA256SUMS"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $files --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            # GitHub marks the highest version as Latest, so re-running an old
+            # tag never sends new installs an older release.
+            gh release create "$TAG" $files --title "LANHub ${TAG#v}" --notes-file notes.md --verify-tag
+          fi
