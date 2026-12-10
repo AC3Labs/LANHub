@@ -3,6 +3,17 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.15.1.2] - 2026-12-10
+
+### Fixed
+- Pressing Enter on the login-code page sent a new code instead of
+  checking the one you typed, and the new code replaced it, so it looked
+  as if codes didn't work. Enter (or a phone's Go key) now always means
+  Verify; "Resend code" only sends a new code when you click it.
+- Emailed codes no longer have a dash (`KM7Q4XPR9B`), so a double-click
+  selects the whole code for copy and paste. Spaces, a dash and lowercase
+  are still accepted if typed.
+
 ## [0.15.1.1] - 2026-12-09
 
 ### Fixed

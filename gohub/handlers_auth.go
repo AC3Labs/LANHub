@@ -89,15 +89,14 @@ func (app *App) doLogin(w http.ResponseWriter, r *http.Request) {
 // and -/_ and */+ are easy to mix up.
 const loginCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
-// newLoginCode returns a 10-character code shown as two groups, e.g.
-// "KM7Q4-XPR9B". The dash is only for reading; it isn't part of the code.
+// newLoginCode returns a 10-character code such as "KM7Q4XPR9B": one word,
+// so a double-click selects all of it for copy and paste.
 func newLoginCode() string {
-	c := randomFrom(loginCodeAlphabet, 10)
-	return c[:5] + "-" + c[5:]
+	return randomFrom(loginCodeAlphabet, 10)
 }
 
 // normalizeLoginCode turns what was typed or pasted into the stored form:
-// capitals, with spaces and dashes removed.
+// capitals, with spaces and dashes removed (in case they're typed).
 func normalizeLoginCode(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '-' || unicode.IsSpace(r) {
@@ -110,7 +109,7 @@ func normalizeLoginCode(s string) string {
 func (app *App) sendLoginCode(u *User) error {
 	code := newLoginCode()
 	_, err := app.store.db.Exec(`UPDATE users SET two_factor_code = ?, two_factor_expires_at = ?, updated_at = ? WHERE id = ?`,
-		hashPassword(normalizeLoginCode(code)), time.Now().UTC().Add(10*time.Minute).Format(dbTime), nowDB(), u.ID)
+		hashPassword(code), time.Now().UTC().Add(10*time.Minute).Format(dbTime), nowDB(), u.ID)
 	if err != nil {
 		return err
 	}
