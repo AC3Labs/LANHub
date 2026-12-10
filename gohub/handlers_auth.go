@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode"
 )
 
 func (app *App) home(w http.ResponseWriter, r *http.Request) {
@@ -82,10 +83,34 @@ func (app *App) doLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/verify-2fa", http.StatusFound)
 }
 
+// loginCodeAlphabet is capital letters and digits without the look-alikes
+// (0/O, 1/I/L). Symbols are left out on purpose: double-clicking a code in
+// an email stops at a symbol, phones hide them on a second keyboard page,
+// and -/_ and */+ are easy to mix up.
+const loginCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+// newLoginCode returns a 10-character code shown as two groups, e.g.
+// "KM7Q4-XPR9B". The dash is only for reading; it isn't part of the code.
+func newLoginCode() string {
+	c := randomFrom(loginCodeAlphabet, 10)
+	return c[:5] + "-" + c[5:]
+}
+
+// normalizeLoginCode turns what was typed or pasted into the stored form:
+// capitals, with spaces and dashes removed.
+func normalizeLoginCode(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || unicode.IsSpace(r) {
+			return -1
+		}
+		return unicode.ToUpper(r)
+	}, s)
+}
+
 func (app *App) sendLoginCode(u *User) error {
-	code := randomFrom("ABCDEFGHJKMNPQRSTUVWXYZ23456789!@#$%&*-_+?", 10)
+	code := newLoginCode()
 	_, err := app.store.db.Exec(`UPDATE users SET two_factor_code = ?, two_factor_expires_at = ?, updated_at = ? WHERE id = ?`,
-		hashPassword(code), time.Now().UTC().Add(10*time.Minute).Format(dbTime), nowDB(), u.ID)
+		hashPassword(normalizeLoginCode(code)), time.Now().UTC().Add(10*time.Minute).Format(dbTime), nowDB(), u.ID)
 	if err != nil {
 		return err
 	}
@@ -204,7 +229,7 @@ func verifyEmailCode(u *User, code string) bool {
 	if !u.TwoFactorCode.Valid || u.TwoFactorExpires == nil || u.TwoFactorExpires.Before(time.Now()) {
 		return false
 	}
-	return checkPassword(u.TwoFactorCode.String, strings.ToUpper(code))
+	return checkPassword(u.TwoFactorCode.String, normalizeLoginCode(code))
 }
 
 // doVerifyEmail sends (or resends) an emailed code and switches this login

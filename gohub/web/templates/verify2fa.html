@@ -12,7 +12,7 @@
         <input type="hidden" name="_token" value="{{.CSRF}}">
         <div>
             <label for="code" class="block font-medium text-sm text-stone-700">{{if eq .Data.Method "app"}}Authenticator code{{else}}Login code{{end}}</label>
-            <input id="code" name="code" class="border-stone-300 text-stone-800 focus:border-tan-400 focus:ring-tan-400 rounded-md shadow-sm block mt-1 w-full font-mono uppercase tracking-widest text-center text-lg" type="text" maxlength="11"
+            <input id="code" name="code" class="border-stone-300 text-stone-800 focus:border-tan-400 focus:ring-tan-400 rounded-md shadow-sm block mt-1 w-full font-mono uppercase tracking-widest text-center text-lg" type="text" maxlength="16"
                    inputmode="{{if eq .Data.Method "app"}}numeric{{else}}text{{end}}" autofocus autocomplete="one-time-code">
             {{template "fielderror" .Data.Error}}
             {{if eq .Data.Method "app"}}<p class="mt-2 text-xs text-stone-500">Lost your phone? Enter one of your recovery codes instead.</p>{{end}}

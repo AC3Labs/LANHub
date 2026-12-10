@@ -3,6 +3,17 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.15.1.1] - 2026-12-09
+
+### Fixed
+- Emailed login codes often didn't work when copied or typed. They had
+  symbols in them (`! @ # $ % & * - _ + ?`): double-clicking the code in an
+  email selected only part of it, phone keyboards hide symbols, and `-`/`_`
+  and `*`/`+` are easy to mix up. Codes are now letters and digits only
+  (no look-alikes such as 0/O or 1/I/L), shown as two groups like
+  `KM7Q4-XPR9B`. Spaces, the dash and lowercase are all accepted. Same for
+  Docker and non-Docker installs.
+
 ## [0.15.1.0] - 2026-12-08
 
 ### Changed
