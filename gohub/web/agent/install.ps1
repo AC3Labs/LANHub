@@ -25,6 +25,22 @@ if (-not $Sum) { throw "This hub has no agent build for Windows." }
 if ($env:PROCESSOR_ARCHITECTURE -ne "AMD64") { throw "This hub only has a 64-bit Intel/AMD agent build for Windows." }
 
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+# The agent runs as SYSTEM and config.json holds its token, so only SYSTEM and administrators may read or
+# change this folder. (A folder made directly under C:\ lets every signed-in user change it.) SIDs are used
+# so this works on any Windows language: S-1-5-18 is SYSTEM, S-1-5-32-544 is Administrators.
+function Protect-AgentFolder($path) {
+    $steps = @(
+        @($path, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"),
+        @($path, "/reset", "/Q"),
+        @($path, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q")
+    )
+    if (Get-ChildItem -Force $path) { $steps += ,@("$path\*", "/reset", "/T", "/C", "/Q") }
+    foreach ($s in $steps) {
+        & icacls.exe @s | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Couldn't lock down $path (icacls $($s -join ' ')), so the agent was not installed." }
+    }
+}
+Protect-AgentFolder $Dir
 Write-Host "Downloading the LANHub agent $Version from $Hub"
 Invoke-WebRequest -UseBasicParsing "$Hub/agent/download/lanhub-agent-windows-amd64.exe" -OutFile $New
 if ((Get-FileHash $New -Algorithm SHA256).Hash.ToLower() -ne $Sum) {

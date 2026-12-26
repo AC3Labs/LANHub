@@ -22,11 +22,27 @@ $InstallDir = "C:\LANHub-Agent"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+# The agent runs as SYSTEM and config.json holds its token, so only SYSTEM and administrators may read or
+# change this folder. (A folder made directly under C:\ lets every signed-in user change it.) SIDs are used
+# so this works on any Windows language: S-1-5-18 is SYSTEM, S-1-5-32-544 is Administrators.
+function Protect-AgentFolder($path) {
+    $steps = @(
+        @($path, "/setowner", "*S-1-5-32-544", "/T", "/C", "/Q"),
+        @($path, "/reset", "/Q"),
+        @($path, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "/Q")
+    )
+    if (Get-ChildItem -Force $path) { $steps += ,@("$path\*", "/reset", "/T", "/C", "/Q") }
+    foreach ($s in $steps) {
+        & icacls.exe @s | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Couldn't lock down $path (icacls $($s -join ' ')), so the agent was not installed." }
+    }
+}
+Protect-AgentFolder $InstallDir
 
 $ConfigWasFresh = $false
 if (-not (Test-Path "$InstallDir\config.json")) {
     Copy-Item "$ScriptDir\..\config.example.json" "$InstallDir\config.json"
-    Write-Host "Wrote default config to $InstallDir\config.json - edit the token before starting the service."
+    Write-Host "Wrote default config to $InstallDir\config.json - edit the token (in an administrator editor) before starting the service."
     $ConfigWasFresh = $true
 }
 
@@ -72,7 +88,7 @@ try {
     Write-Warning "Could not check/set Windows Defender exclusions (Get-MpComputerStatus/Add-MpPreference failed) - this is fine if Defender isn't the active AV on this machine, otherwise add an exclusion for $InstallDir manually if the agent hangs at startup."
 }
 
-New-NetFirewallRule -DisplayName "LANHub Agent" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Any -ErrorAction SilentlyContinue | Out-Null
+New-NetFirewallRule -DisplayName "LANHub Agent" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Any -RemoteAddress LocalSubnet -ErrorAction SilentlyContinue | Out-Null
 
 # --- Migrate a previous NSSM-based install, if one exists ----------------
 $existing = Get-Service LANHubAgent -ErrorAction SilentlyContinue

@@ -3,6 +3,14 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.15.1.3] - 2026-12-26
+
+### Security
+- Windows installers now lock `C:\LANHub-Agent` to SYSTEM and Administrators. Before, any signed-in user or
+  program could read the agent token or replace the agent, which runs as SYSTEM. **Already installed? Run the
+  install command again** (agent self-update doesn't change folder permissions).
+- The manual Windows installer limits its firewall rule to the local network, like the one-line installer.
+
 ## [0.15.1.2] - 2026-12-10
 
 ### Fixed
