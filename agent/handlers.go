@@ -49,7 +49,7 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 		"arch":     runtime.GOARCH,
 		"version":  agentVersion,
 		// What this agent can do beyond the 1.1.0 API, so a hub can check.
-		"features": []string{"range", "fetch", "self-update"},
+		"features": []string{"range", "fetch", "self-update", "trash", "zip", "index"},
 		// Where a direct transfer from this machine may come from.
 		"addresses": localAddresses(),
 	})
@@ -103,7 +103,7 @@ func handleList(w http.ResponseWriter, r *http.Request) {
 
 	entries := make([]Entry, 0, len(children))
 	for _, c := range children {
-		if isPartialName(c.Name()) {
+		if isPartialName(c.Name()) || c.Name() == trashDirName {
 			continue
 		}
 		entries = append(entries, toEntry(filepath.Join(dir, c.Name())))
@@ -530,7 +530,13 @@ func handleDelete(w http.ResponseWriter, r *http.Request) {
 
 // --- /api/search ---
 
-func handleSearch(w http.ResponseWriter, r *http.Request) {
+func handleSearch(w http.ResponseWriter, r *http.Request) { search(nil, w, r) }
+
+func handleIndexedSearch(index *fileIndex) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { search(index, w, r) }
+}
+
+func search(index *fileIndex, w http.ResponseWriter, r *http.Request) {
 	raw := queryParam(r, "path")
 	query := queryParam(r, "query")
 	if query == "" {
@@ -552,6 +558,19 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 	if err != nil || !info.IsDir() {
 		writeError(w, 404, start+" is not a directory.")
 		return
+	}
+
+	// "Search everywhere" asks for the index; a search in one folder always
+	// reads the disk, so it's never out of date.
+	if queryParam(r, "index") == "1" {
+		if ix := index.ready(start); ix != nil {
+			entries, truncated := ix.search(start, query, maxResults)
+			writeJSON(w, 200, map[string]any{
+				"path": start, "query": query, "entries": entries, "truncated": truncated,
+				"indexed_at": ix.built.UTC().Format(time.RFC3339),
+			})
+			return
+		}
 	}
 
 	entries, truncated := walkSearch(start, query, maxDepth, maxResults, timeoutSec)

@@ -37,7 +37,7 @@ func walkSearch(start, query string, maxDepth, maxResults int, timeoutSec float6
 		var subdirs []string
 		for _, c := range children {
 			name := c.Name()
-			if isPartialName(name) {
+			if isPartialName(name) || name == trashDirName {
 				continue
 			}
 			full := filepath.Join(dir, name)

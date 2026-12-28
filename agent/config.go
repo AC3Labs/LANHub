@@ -15,6 +15,8 @@ type Config struct {
 	AllowedRoots []string `json:"allowed_roots"`
 	LogFile      string   `json:"log_file"`
 	ThrottleKbps int      `json:"throttle_kbps"`
+	TrashDays    int      `json:"trash_days"`   // 0 = 30 days, -1 = keep until emptied
+	SearchIndex  *bool    `json:"search_index"` // false turns the name index off
 	CertFile     string   `json:"cert_file"`
 	KeyFile      string   `json:"key_file"`
 }

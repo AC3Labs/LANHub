@@ -3,6 +3,13 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.16.0.0] - 2026-12-28
+
+### Added
+- Agent 1.5.0: a recycle bin (`/api/trash`), ZIP files as folders (`/api/zip/...`) and a file-name index for
+  "search everywhere". Deleted items are kept 30 days (`trash_days` in config.json); `search_index: false`
+  turns the index off. **Agents need updating** for these.
+
 ## [0.15.1.3] - 2026-12-26
 
 ### Security

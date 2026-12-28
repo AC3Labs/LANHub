@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const agentVersion = "1.4.1"
+const agentVersion = "1.5.0"
 
 var logFilePath string
 
@@ -87,6 +87,17 @@ func setup() (*Config, *http.Server, error) {
 
 	queue := newTransferQueue(2)
 
+	trash, err := openTrash(filepath.Join(filepath.Dir(configPath()), "trash.json"))
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not open the recycle bin list: %w", err)
+	}
+	go func() {
+		for {
+			trash.expire(cfg.TrashDays, time.Now())
+			time.Sleep(6 * time.Hour)
+		}
+	}()
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", handleHealth)
 	mux.HandleFunc("GET /api/drives", handleDrives)
@@ -100,7 +111,9 @@ func setup() (*Config, *http.Server, error) {
 	mux.HandleFunc("POST /api/move", handleMove)
 	mux.HandleFunc("POST /api/copy", handleCopy)
 	mux.HandleFunc("POST /api/delete", handleDelete)
-	mux.HandleFunc("GET /api/search", handleSearch)
+	trash.routes(mux)
+	zipRoutes(mux)
+	mux.HandleFunc("GET /api/search", handleIndexedSearch(newFileIndex(cfg.SearchIndex != nil && !*cfg.SearchIndex)))
 	mux.HandleFunc("POST /api/transfers", handleCreateTransfer(queue))
 	mux.HandleFunc("GET /api/transfers/{id}", handleGetTransfer(queue))
 	mux.HandleFunc("GET /api/transfers", handleListTransfers(queue))
