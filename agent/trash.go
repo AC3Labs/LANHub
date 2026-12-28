@@ -157,19 +157,21 @@ func (t *trashStore) Move(path string) (*TrashItem, error) {
 			continue
 		}
 		_, statErr := os.Lstat(bin)
+		created := statErr != nil
 		holder := filepath.Join(bin, item.ID)
-		if err := os.MkdirAll(holder, 0700); err != nil {
+		if err := prepareBin(bin); err != nil {
 			last = err
 			continue
 		}
-		if statErr != nil {
-			hideFile(bin)
+		if err := os.Mkdir(holder, 0700); err != nil {
+			last = err
+			continue
 		}
 		item.Stored = filepath.Join(holder, item.Name)
 		if err := os.Rename(path, item.Stored); err != nil {
 			last = err
 			os.Remove(holder)
-			if statErr != nil {
+			if created {
 				os.Remove(bin)
 			}
 			continue

@@ -219,3 +219,19 @@ func TestIndexFindsShallowFirstAndDropsDeleted(t *testing.T) {
 		t.Fatal("limit not reported")
 	}
 }
+
+func TestTrashIgnoresABinThatIsReallyALink(t *testing.T) {
+	root := shared(t)
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(root, trashDirName)); err != nil {
+		t.Skip("links need permission here")
+	}
+	write(t, filepath.Join(root, "f.txt"), "x")
+	store, _ := openTrash(filepath.Join(t.TempDir(), "trash.json"))
+	if _, err := store.Move(filepath.Join(root, "f.txt")); err == nil {
+		t.Fatal("used a planted bin")
+	}
+	if read(t, filepath.Join(root, "f.txt")) != "x" {
+		t.Fatal("file lost")
+	}
+}

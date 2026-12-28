@@ -3,6 +3,26 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.17.0.0] - 2026-12-28
+
+### Added
+- **Recycle bin and Undo.** Delete now moves items to a recycle bin on that machine; the notice has Undo
+  (also Ctrl+Z) for deletes, renames, new folders, and copies and moves on one machine. Each pane has a
+  recycle bin button to restore or delete for good. "Delete permanently" is still there, and asks first.
+- **Selecting several items** (click, Ctrl, Shift), with copy, cut, paste, delete, drag, and **bulk rename**.
+- **Keyboard shortcuts** (press `?`), and Space to preview, stepping through files with the arrows.
+- **Tabs** in each pane, saved layouts, and the Explorer reopens as you left it.
+- **ZIP files open like folders**; extract all or some, and compress to ZIP.
+- **Compare** two panes' folders, with or without subfolders.
+- "Search everywhere" uses the agents' new file-name index.
+
+### Changed
+- An agent limited to certain folders now lists those folders as its drives (before, it offered `/` or `C:\\`,
+  refused to open it, and failed "search everywhere").
+- Big folders show 500 rows at a time. A slow reply for a folder you've left no longer replaces the one shown.
+- Needs agent 1.5.0 for the recycle bin, ZIP folders and the index. Older agents keep working; Delete asks
+  before deleting permanently.
+
 ## [0.16.0.0] - 2026-12-28
 
 ### Added

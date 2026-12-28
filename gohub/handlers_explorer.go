@@ -33,7 +33,7 @@ func (app *App) explorer(w http.ResponseWriter, r *http.Request) {
 	}
 	// ?machine=ID opens that machine's pane first, as in the PHP hub.
 	first, _ := strconv.ParseInt(r.URL.Query().Get("machine"), 10, 64)
-	app.render(w, r, http.StatusOK, "explorer", "Explorer", map[string]any{"Machines": list, "First": first})
+	app.render(w, r, http.StatusOK, "explorer", "Explorer", map[string]any{"Machines": list, "First": first, "UserID": userFrom(r).ID})
 }
 
 func (app *App) apiMachines(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +141,10 @@ func (app *App) apiRename(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "path and new_name are required."})
 		return
 	}
+	if strings.ContainsAny(body.NewName, `/\`) || body.NewName == "." || body.NewName == ".." {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "A name can't contain / or \\."})
+		return
+	}
 	if err := ag.Rename(r.Context(), body.Path, body.NewName); err != nil {
 		agentFail(w, err)
 		return
@@ -153,16 +157,46 @@ func (app *App) apiDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var body struct{ Path string }
+	var body struct {
+		Path      string `json:"path"`
+		Permanent bool   `json:"permanent"`
+	}
 	if readJSON(r, &body) != nil || body.Path == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "path is required."})
 		return
 	}
-	if err := ag.Delete(r.Context(), body.Path); err != nil {
+	if body.Permanent {
+		if err := ag.Delete(r.Context(), body.Path); err != nil {
+			agentFail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	// Deleting goes to the recycle bin. When it can't, nothing is deleted:
+	// the page has to ask again for a permanent delete.
+	item, err := ag.Trash(r.Context(), body.Path)
+	if err != nil {
+		status := agentStatus(err)
+		old := false
+		if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
+			if health, herr := ag.Health(r.Context()); herr == nil && !health.Has("trash") {
+				old = true
+			}
+		}
+		if old {
+			writeJSON(w, http.StatusConflict, map[string]any{"needs_permanent": true,
+				"message": "This machine's agent is too old to have a recycle bin. Update it on the Agents page."})
+			return
+		}
+		if status == http.StatusConflict {
+			writeJSON(w, status, map[string]any{"needs_permanent": true, "message": err.Error()})
+			return
+		}
 		agentFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "trash": item})
 }
 
 // apiUpload streams each uploaded file straight on to the agent, part by
@@ -356,7 +390,7 @@ func (app *App) searchMachine(ctx context.Context, m *Machine, q string, send fu
 		sem <- struct{}{}
 		go func() {
 			defer func() { <-sem; wg.Done() }()
-			res, err := ag.Search(ctx, d.Path, q)
+			res, err := ag.SearchIndexed(ctx, d.Path, q)
 			if err != nil {
 				once.Do(func() { fail(err) }) // one failure line per machine
 				return

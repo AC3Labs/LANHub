@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -33,5 +34,20 @@ func volumeTop(path string) string {
 	return dir
 }
 
-// hideFile: the leading dot already hides it.
-func hideFile(string) {}
+// prepareBin makes the bin, private to the agent. One that someone else
+// made (or a link put in its place) isn't used: they could swap what gets
+// restored.
+func prepareBin(bin string) error {
+	if err := os.Mkdir(bin, 0700); err != nil && !os.IsExist(err) {
+		return err
+	}
+	info, err := os.Lstat(bin)
+	if err != nil {
+		return err
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !info.IsDir() || !ok || int(st.Uid) != os.Geteuid() {
+		return fmt.Errorf("%s belongs to someone else", bin)
+	}
+	return os.Chmod(bin, 0700)
+}

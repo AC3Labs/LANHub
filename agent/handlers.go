@@ -58,7 +58,23 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 // --- /api/drives ---
 
 func handleDrives(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"drives": listDrives()})
+	writeJSON(w, 200, map[string]any{"drives": sharedDrives()})
+}
+
+// sharedDrives are the drives offered for browsing: when the agent is
+// limited to certain folders, those folders, since the drives above them
+// can't be opened.
+func sharedDrives() []Drive {
+	if len(allowedRoots) == 0 {
+		return listDrives()
+	}
+	drives := []Drive{}
+	for _, root := range allowedRoots {
+		// A folder that's missing (an unplugged disk) still shows, at 0 bytes.
+		free, total, _ := diskUsage(root)
+		drives = append(drives, Drive{Path: root, Label: root, Free: free, Total: total})
+	}
+	return drives
 }
 
 // --- /api/netstats ---

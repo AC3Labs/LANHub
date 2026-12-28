@@ -206,6 +206,7 @@ func (app *App) routes() http.Handler {
 	mux.Handle("POST /api/machines/{id}/rename", auth(app.apiRename))
 	mux.Handle("POST /api/machines/{id}/delete", auth(app.apiDelete))
 	mux.Handle("POST /api/machines/{id}/upload", auth(app.apiUpload))
+	app.fileRoutes(mux, auth)
 	mux.Handle("GET /api/machines/{id}/search", auth(app.apiSearch))
 	mux.Handle("GET /api/search", auth(app.apiGlobalSearch))
 	mux.Handle("POST /api/drop", auth(app.apiDrop))

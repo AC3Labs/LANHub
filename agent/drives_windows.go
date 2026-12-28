@@ -26,21 +26,8 @@ func listDrives() []Drive {
 	for letter := 'A'; letter <= 'Z'; letter++ {
 		root := fmt.Sprintf("%c:\\", letter)
 
-		ptr, err := syscall.UTF16PtrFromString(root)
+		freeBytes, totalBytes, err := diskUsage(root)
 		if err != nil {
-			continue
-		}
-
-		var freeBytes, totalBytes, totalFreeBytes uint64
-
-		ret, _, _ := procGetDiskFreeSpaceExW.Call(
-			uintptr(unsafe.Pointer(ptr)),
-			uintptr(unsafe.Pointer(&freeBytes)),
-			uintptr(unsafe.Pointer(&totalBytes)),
-			uintptr(unsafe.Pointer(&totalFreeBytes)),
-		)
-
-		if ret == 0 {
 			continue
 		}
 
@@ -48,4 +35,24 @@ func listDrives() []Drive {
 	}
 
 	return results
+}
+
+func diskUsage(path string) (free, total uint64, err error) {
+	ptr, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	var totalFreeBytes uint64
+	ret, _, callErr := procGetDiskFreeSpaceExW.Call(
+		uintptr(unsafe.Pointer(ptr)),
+		uintptr(unsafe.Pointer(&free)),
+		uintptr(unsafe.Pointer(&total)),
+		uintptr(unsafe.Pointer(&totalFreeBytes)),
+	)
+	if ret == 0 {
+		return 0, 0, callErr
+	}
+
+	return free, total, nil
 }

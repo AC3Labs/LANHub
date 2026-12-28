@@ -136,6 +136,41 @@ Anything else (executables, archives, unrecognized binary types) returns
 that many KB/s by sleeping between fixed-size chunks. It's a soft,
 best-effort limit, not a precise traffic shaper.
 
+## Agent 1.5.0
+
+Advertised in `/api/health` `features` as `trash`, `zip` and `index`. A hub talking to an older agent gets
+404 from these.
+
+### Recycle bin
+
+- `POST /api/trash` `{path}` moves the item into `.lanhub-trash` on the same drive (a rename, so instant) and
+  returns `{id, name, original, stored, type, size, deleted}`. `409` when it can't be moved; nothing is
+  deleted. A link is binned itself, not its target.
+- `GET /api/trash` returns `{items}`, newest first.
+- `POST /api/trash/restore` `{id}`: `409` if something is at the original path now.
+- `POST /api/trash/purge` `{id}` or `{all: true}`.
+
+`POST /api/delete` is still permanent. The bin is private to the agent (Linux) or to it, SYSTEM and
+Administrators (Windows); one owned by anyone else isn't used. Items are purged after `trash_days`
+(config.json; default 30, -1 keeps them). The list is `trash.json` beside config.json.
+
+### ZIP
+
+- `GET /api/zip/list?path=&inner=` returns the folders and files directly inside `inner`.
+- `GET /api/zip/file?path=&inner=` streams one file.
+- `POST /api/zip/extract` `{path, inners, base, dest, new_folder}`: empty `inners` means everything; `base`
+  is stripped from names. Never overwrites (`409`). Entries that would land outside `dest`, and links, are
+  skipped.
+- `POST /api/zip/create` `{paths, dest}`: `409` if `dest` exists. Links are left out.
+
+### Search index
+
+`GET /api/search` with `index=1` may answer from an in-memory name index (the response then has
+`indexed_at`). The first such request starts building it and is answered from the disk. It's rebuilt after
+15 minutes while in use, so very new files can be missing. `search_index: false` in config.json turns it off.
+
+With `allowed_roots` set, `GET /api/drives` now returns those folders instead of the drives above them.
+
 ## Error format
 
 Any non-2xx response body:

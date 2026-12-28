@@ -1,36 +1,56 @@
-# LANHub
+# LANHub: self-hosted web file manager for your home network
 
-A private, self-hosted file explorer for your own LAN — browse, move, copy,
-rename, and search across every computer you own from one browser tab, with
-drag-and-drop between machines. Built to replace unreliable SMB shares.
+**LANHub is a free, self-hosted file explorer and SMB alternative.** Browse,
+copy, move, rename, sync and search files across all your Windows and Linux
+computers from one browser tab, with drag-and-drop between machines. Run it
+with Docker or install it with one command on a Linux server.
 
-A small "hub" web app (this repo's `hub/`) talks to a lightweight "agent"
-(`agent/`) running on each machine you want to browse. Works the same way
-across Windows and Linux.
+![LANHub web file manager with three computers open side by side, tabs, multi-select and the right-click menu](docs/images/explorer.png)
+
+A small "hub" web app (`gohub/`) talks to a lightweight "agent" (`agent/`) on
+each computer you want to browse. There are no network shares to set up, no
+cloud account, and your files stay on your own machines.
+
+**Use it to** move files between PCs without USB sticks, reach a home server or
+NAS from any browser, keep a folder mirrored to a second machine, or find which
+computer a file is on.
+
+[Install](#setup) · [Features](#features) · [Security](#security-notes) · [Latest release](https://github.com/AC3Labs/LANHub/releases/latest) · [Website](https://ac3labs.com/lanhub.html)
 
 ## Features
 
-- Multi-pane file browser: any number of machines open side by side, with
-  drag-and-drop move/copy (same-machine or cross-machine), list/grid view,
-  sortable columns, hidden-file toggle, per-machine color tags.
-- Cross-machine and whole-tree search.
-- Inline preview for images, PDFs, and text files.
-- A transfer queue with progress for anything too large to wait on.
-- Direct transfers: between two machines, files go straight from one
-  agent to the other (checksum-verified, resumable), not through the hub.
-  Needs agent 1.3.0 or later on both; otherwise the hub relays them.
-- Scheduled sync rules (one-way or mirror) between two machines, with
-  conflict detection — never silently overwrites a file that changed
-  since it was last scanned.
-- Invite-only multi-user access with per-machine read-only/full sharing,
-  and two-factor login with an authenticator app (Google Authenticator,
-  Authy, 1Password…) or an emailed code.
-- Disk-space monitoring and online/offline alerting via a free ntfy.sh
-  push notification.
-- An activity log, a per-machine agents page (live health, transfer
-  throughput, and a transfer log), and dark mode.
-- Optional HTTPS between the hub and each agent (self-signed, generated
-  by the install scripts).
+**File management**
+
+- Multi-pane web file browser: any number of computers side by side, with tabs,
+  saved layouts, list and grid views, and per-machine colors.
+- Drag-and-drop copy and move, between folders or between computers.
+- A recycle bin on every machine, with Undo.
+- Multi-select, copy, cut and paste, bulk rename, and keyboard shortcuts.
+- ZIP files open like folders; compress and extract without downloading.
+- Folder compare: see what's missing or different between two machines.
+
+**Find and preview**
+
+- Search every computer at once, with a file-name index, or search one folder.
+- Preview images, PDFs and text, and play video and audio in the browser
+  (LANHub Media converts formats the browser can't play).
+
+**Transfer and sync**
+
+- Direct machine-to-machine transfers, checksum-verified and resumable, with a
+  progress queue. Needs agent 1.3.0 or later on both; otherwise the hub relays.
+- Scheduled one-way or mirror sync, with conflict detection; a file that changed
+  since the last scan is never silently overwritten.
+
+**Users and monitoring**
+
+- Invite-only accounts with per-machine read-only or full access, and
+  two-factor login (authenticator app or emailed code).
+- Disk-space and online/offline alerts through ntfy.sh.
+- Activity log, per-machine agent health and throughput, and dark mode.
+- Optional HTTPS between the hub and each agent.
+
+![LANHub recycle bin with restore and delete forever](docs/images/recycle-bin.png)
 
 See `docs/AGENT_API.md` for the full hub↔agent wire contract.
 

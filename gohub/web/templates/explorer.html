@@ -1,5 +1,6 @@
 {{define "content"}}
-<div x-data="explorer({{json .Data.Machines}}, {{.Data.First}})">
+<div x-data="explorer({{json .Data.Machines}}, {{.Data.First}}, {{.Data.UserID}})"
+     @keydown.window="onKey($event)">
     <!-- Preview -->
     <div x-show="previewUrl" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6" x-on:click.self="closePreview()">
         <div class="bg-paper rounded-xl shadow-panel w-full max-w-3xl h-[80vh] flex flex-col overflow-hidden">
@@ -81,6 +82,21 @@
                 </form>
             </template>
             <template x-if="machines.length > 0">
+                <div class="flex items-center gap-2">
+                    <button x-show="panes.length > 1" @click="openCompare()" class="px-3 py-2 text-sm font-medium rounded-lg border border-stone-200 bg-paper text-stone-700 hover:bg-stone-50">Compare</button>
+                    <div class="relative">
+                        <button @click="layoutMenu = !layoutMenu" class="px-3 py-2 text-sm font-medium rounded-lg border border-stone-200 bg-paper text-stone-700 hover:bg-stone-50">Layouts</button>
+                        <div x-show="layoutMenu" x-cloak @click.outside="layoutMenu = false" class="absolute right-0 mt-2 w-64 bg-paper rounded-lg shadow-panel ring-1 ring-stone-200 py-1 z-20">
+                            <template x-for="l in layouts" :key="l.name">
+                                <div class="flex items-center">
+                                    <button @click="applyLayout(l)" class="flex-1 text-left px-4 py-2 text-sm text-stone-700 hover:bg-stone-50 truncate" x-text="l.name"></button>
+                                    <button @click="removeLayout(l)" class="px-3 py-2 text-stone-400 hover:text-red-500" title="Remove layout">&times;</button>
+                                </div>
+                            </template>
+                            <button @click="layoutMenu = false; saveLayout()" class="w-full text-left px-4 py-2 text-sm text-tan-600 hover:bg-stone-50">Save this layout…</button>
+                        </div>
+                    </div>
+                    <button @click="help = true" title="Keyboard shortcuts" class="px-3 py-2 text-sm font-medium rounded-lg border border-stone-200 bg-paper text-stone-500 hover:bg-stone-50">?</button>
                 <div x-data="{ open: false }" class="relative">
                     <button @click="open = !open" class="inline-flex items-center gap-2 px-4 py-2 bg-tan-500 hover:bg-tan-600 text-black text-sm font-medium rounded-lg shadow-soft transition">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
@@ -94,6 +110,7 @@
                             </button>
                         </template>
                     </div>
+                </div>
                 </div>
             </template>
         </div>
@@ -146,9 +163,39 @@
             <p class="text-stone-500" x-show="machines.length > 0">Open a machine to start browsing its files.</p>
         </div>
 
+        <!-- Compare two panes -->
+        <div x-show="compare.open" x-cloak class="mb-4 bg-paper rounded-xl shadow-soft border border-stone-200 p-4">
+            <div class="flex flex-wrap items-center gap-3 text-sm">
+                <span class="font-medium text-stone-800">Compare</span>
+                <select x-model="compare.a" @change="compare.on = false; compare.list = []" class="text-sm rounded-md border-stone-200 max-w-xs">
+                    <template x-for="p in panes" :key="p.id"><option :value="p.id" :selected="p.id === compare.a" x-text="'Left: ' + paneLabel(p)"></option></template>
+                </select>
+                <select x-model="compare.b" @change="compare.on = false; compare.list = []" class="text-sm rounded-md border-stone-200 max-w-xs">
+                    <template x-for="p in panes" :key="p.id"><option :value="p.id" :selected="p.id === compare.b" x-text="'Right: ' + paneLabel(p)"></option></template>
+                </select>
+                <label class="flex items-center gap-1.5 text-stone-600"><input type="checkbox" x-model="compare.deep" class="rounded border-stone-300 text-tan-600"> Include subfolders</label>
+                <button @click="runCompare()" :disabled="compare.running" class="px-3 py-1.5 rounded-md bg-tan-500 hover:bg-tan-600 text-black text-sm font-medium disabled:opacity-50" x-text="compare.running ? 'Comparing…' : 'Compare'"></button>
+                <button @click="stopCompare()" class="ml-auto text-xs text-stone-400 hover:text-stone-600">Close</button>
+            </div>
+            <p x-show="compare.note" class="mt-2 text-xs text-stone-500" x-text="compare.note"></p>
+            <div x-show="compare.on && !compare.running" class="mt-2">
+                <div class="flex flex-wrap gap-2 text-xs">
+                    <button @click="selectMissing(compare.a)" class="px-2.5 py-1 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Select what only the left has</button>
+                    <button @click="selectMissing(compare.b)" class="px-2.5 py-1 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Select what only the right has</button>
+                    <span class="self-center text-stone-400">Then drag the selection to the other pane.</span>
+                </div>
+                <ul x-show="compare.list.length" class="mt-2 max-h-40 overflow-y-auto text-xs text-stone-600 space-y-0.5">
+                    <template x-for="d in compare.list" :key="d.path + d.text">
+                        <li><span class="font-medium" x-text="d.path"></span> — <span class="text-stone-400" x-text="d.text"></span></li>
+                    </template>
+                </ul>
+            </div>
+        </div>
+
         <div x-show="panes.length > 0" class="flex gap-4 overflow-x-auto pb-4" style="scrollbar-gutter: stable;">
             <template x-for="pane in panes" :key="pane.id">
-                <div class="flex flex-col w-[420px] shrink-0 bg-paper rounded-xl shadow-soft border border-stone-200 overflow-hidden">
+                <div class="flex flex-col w-[420px] shrink-0 bg-paper rounded-xl shadow-soft border overflow-hidden" :data-pane="pane.id" @mousedown="activeId = pane.id"
+                     :class="activeId === pane.id && panes.length > 1 ? 'border-tan-400' : 'border-stone-200'">
                     <!-- Pane header -->
                     <div class="flex items-center justify-between px-4 py-3 border-b border-stone-100" :style="'background: linear-gradient(to right, ' + machine(pane).color + '14, transparent)'">
                         <div class="flex items-center gap-2 min-w-0">
@@ -157,11 +204,17 @@
                             <span class="text-xs text-stone-400 capitalize shrink-0" x-text="machine(pane).os"></span>
                         </div>
                         <div class="flex items-center gap-1 shrink-0">
-                            <button @click="pane.view = pane.view === 'list' ? 'grid' : 'list'" title="Toggle view" class="p-1.5 rounded hover:bg-stone-100 text-stone-500">
+                            <button x-show="machine(pane).canWrite" @click="openBin(pane)" title="Recycle bin" class="p-1.5 rounded hover:bg-stone-100 text-stone-500">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                            </button>
+                            <button @click="newTab(pane)" title="New tab (Alt+T)" class="p-1.5 rounded hover:bg-stone-100 text-stone-500">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                            </button>
+                            <button @click="pane.view = pane.view === 'list' ? 'grid' : 'list'; saveSession()" title="Toggle view" class="p-1.5 rounded hover:bg-stone-100 text-stone-500">
                                 <svg x-show="pane.view === 'list'" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
                                 <svg x-show="pane.view !== 'list'" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h4v4H4V6zm6 0h4v4h-4V6zm6 0h4v4h-4V6zM4 14h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4z"/></svg>
                             </button>
-                            <button @click="pane.showHidden = !pane.showHidden" title="Toggle hidden files" class="p-1.5 rounded hover:bg-stone-100" :class="pane.showHidden ? 'text-tan-600' : 'text-stone-500'">
+                            <button @click="pane.showHidden = !pane.showHidden; saveSession()" title="Toggle hidden files" class="p-1.5 rounded hover:bg-stone-100" :class="pane.showHidden ? 'text-tan-600' : 'text-stone-500'">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
                             </button>
                             <button @click="load(pane)" title="Refresh" class="p-1.5 rounded hover:bg-stone-100 text-stone-500">
@@ -173,36 +226,62 @@
                         </div>
                     </div>
 
+                    <!-- Tabs -->
+                    <div x-show="pane.tabs.length > 1" class="flex items-end gap-1 px-2 pt-1.5 border-b border-stone-100 overflow-x-auto whitespace-nowrap">
+                        <template x-for="(t, i) in pane.tabs" :key="i">
+                            <span class="flex items-center rounded-t-md text-xs border border-b-0" :class="i === pane.tab ? 'bg-stone-50 border-stone-200 text-stone-800' : 'border-transparent text-stone-500'">
+                                <button @click="showTab(pane, i)" class="pl-2.5 pr-1 py-1 max-w-[9rem] truncate" x-text="tabLabel(pane, i)"></button>
+                                <button @click="closeTab(pane, i)" class="pr-2 py-1 text-stone-400 hover:text-red-500" title="Close tab (Alt+W)">&times;</button>
+                            </span>
+                        </template>
+                    </div>
+
                     <!-- Breadcrumb -->
                     <div class="flex items-center gap-1 px-3 py-2 border-b border-stone-100 text-xs overflow-x-auto whitespace-nowrap">
-                        <button @click="up(pane)" class="p-1 rounded hover:bg-stone-100 text-stone-500 shrink-0" title="Up">
+                        <button @click="up(pane)" class="p-1 rounded hover:bg-stone-100 text-stone-500 shrink-0" title="Up (Backspace)">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 17l-5-5m0 0l5-5m-5 5h12"/></svg>
                         </button>
                         <button @click="navigate(pane, null)" class="px-2 py-0.5 rounded hover:bg-stone-100 text-stone-500 shrink-0">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
                         </button>
-                        <template x-for="c in crumbs(pane)" :key="c.path">
+                        <template x-for="c in crumbs(pane)" :key="c.key">
                             <span class="flex items-center gap-1">
                                 <span class="text-stone-300">/</span>
-                                <button @click="navigate(pane, c.path)" class="px-2 py-0.5 rounded hover:bg-stone-100 text-stone-600 shrink-0" x-text="c.label"></button>
+                                <button @click="c.go()" class="px-2 py-0.5 rounded hover:bg-stone-100 text-stone-600 shrink-0" x-text="c.label"></button>
                             </span>
                         </template>
                     </div>
 
                     <!-- Toolbar: buttons on one line; status and errors on their own line below, wrapped in full -->
                     <div class="px-3 py-2 border-b border-stone-100">
-                        <div class="flex items-center gap-2">
-                            <template x-if="machine(pane).canWrite">
+                        <div class="flex items-center gap-2 min-h-[30px]">
+                            <template x-if="canChange(pane) && pane.selected.length === 0">
                                 <span class="flex items-center gap-2 shrink-0">
                                     <button @click="mkdir(pane)" :disabled="pane.path === null" class="whitespace-nowrap text-xs font-medium px-2.5 py-1.5 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition">+ Folder</button>
                                     <label class="whitespace-nowrap text-xs font-medium px-2.5 py-1.5 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100 transition cursor-pointer" :class="pane.path === null && 'opacity-40 pointer-events-none'">
                                         Upload
                                         <input type="file" multiple class="hidden" @change="upload(pane, $event.target.files); $event.target.value = ''">
                                     </label>
+                                    <button x-show="clipboard && pane.path !== null" @click="paste(pane)" class="whitespace-nowrap text-xs font-medium px-2.5 py-1.5 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Paste</button>
                                 </span>
                             </template>
-                            <span x-show="!machine(pane).canWrite" class="text-xs text-stone-400 italic">Read-only</span>
+                            <template x-if="pane.zip && machine(pane).canWrite">
+                                <button @click="extract(pane, [])" class="whitespace-nowrap text-xs font-medium px-2.5 py-1.5 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Extract all</button>
+                            </template>
+                            <span x-show="!machine(pane).canWrite && pane.selected.length === 0" class="text-xs text-stone-400 italic">Read-only</span>
+                            <template x-if="pane.selected.length > 0">
+                                <span class="flex items-center gap-1.5 text-xs min-w-0">
+                                    <span class="text-stone-500 whitespace-nowrap" x-text="pane.selected.length + ' selected'"></span>
+                                    <button x-show="pane.zip && machine(pane).canWrite" @click="extract(pane, pane.selected)" class="px-2 py-1 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Extract</button>
+                                    <button x-show="!pane.zip" @click="copyToClipboard(pane, false)" class="px-2 py-1 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Copy</button>
+                                    <button x-show="canChange(pane)" @click="startRenameSelected(pane)" class="px-2 py-1 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Rename</button>
+                                    <button x-show="canChange(pane) && pane.path !== null" @click="compress(pane)" class="px-2 py-1 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Zip</button>
+                                    <button x-show="canChange(pane)" @click="remove(pane)" class="px-2 py-1 rounded-md border border-stone-200 bg-white text-red-600 hover:bg-red-50">Delete</button>
+                                    <button @click="clearSelection(pane)" class="px-1 text-stone-400 hover:text-stone-600" title="Clear selection (Esc)">&times;</button>
+                                </span>
+                            </template>
                         </div>
+                        <p x-show="pane.zip" class="mt-1.5 text-xs text-stone-400">Looking inside a ZIP. Extract files to change them.</p>
                         <p x-show="pane.uploading !== null" x-cloak class="mt-1.5 text-xs text-tan-600" x-text="'Uploading ' + pane.uploading + '%'"></p>
                         <div x-show="pane.error" x-cloak class="mt-1.5 flex items-start gap-2 text-xs text-red-500">
                             <p class="flex-1 break-words" x-text="pane.error"></p>
@@ -213,17 +292,19 @@
                     </div>
 
                     <!-- Search -->
-                    <form @submit.prevent="searchPane(pane)" class="flex items-center gap-1.5 px-3 py-2 border-b border-stone-100">
+                    <form x-show="!pane.zip" @submit.prevent="searchPane(pane)" class="flex items-center gap-1.5 px-3 py-2 border-b border-stone-100">
                         <svg class="w-3.5 h-3.5 shrink-0" :class="pane.search.loading ? 'text-tan-500 animate-spin' : 'text-stone-400'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                         <input type="text" x-model="pane.search.query" placeholder="Search this folder…" class="flex-1 text-xs border-0 focus:ring-0 px-2 py-1 rounded bg-transparent placeholder:text-stone-400">
                         <button type="button" x-show="pane.search.results !== null" @click="clearSearch(pane)" class="text-xs text-stone-400 hover:text-stone-600">Clear</button>
                     </form>
 
                     <!-- Listing -->
-                    <div class="flex-1 overflow-y-auto min-h-[320px] max-h-[520px]"
+                    <div class="flex-1 overflow-y-auto min-h-[320px] max-h-[520px] select-none"
                          x-on:dragover.prevent="dropTarget = pane.id + '::__self'"
                          x-on:dragleave="dropTarget === pane.id + '::__self' && (dropTarget = null)"
-                         x-on:drop.prevent="handleDrop($event, pane, pane.path)"
+                         x-on:drop.prevent="handleDrop($event, pane, pane.zip ? null : pane.path)"
+                         @click.self="clearSelection(pane)"
+                         @contextmenu.prevent="pane.search.results === null && showMenu(pane, null, $event)"
                          :style="dropTarget === pane.id + '::__self' ? 'background-color:' + machine(pane).color + '14' : ''">
 
                         <template x-if="pane.search.results !== null">
@@ -261,52 +342,41 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <template x-for="entry in visible(pane)" :key="entry.path">
-                                        <tr x-data="{ menu: false, menuX: 0, menuY: 0 }"
-                                            :draggable="entry.type !== 'drive'"
+                                    <template x-for="entry in visible(pane).slice(0, pane.limit)" :key="entry.path">
+                                        <tr :draggable="entry.type !== 'drive'"
                                             @dragstart="startDrag($event, pane, entry)" @dragend="endDrag()"
-                                            @dragover.prevent.stop="(entry.type === 'dir' || entry.type === 'drive') ? dropTarget = entry.path : dropTarget = pane.id + '::__self'"
-                                            @drop.prevent.stop="handleDrop($event, pane, (entry.type === 'dir' || entry.type === 'drive') ? entry.path : pane.path)"
-                                            @contextmenu.prevent="menu = true; menuX = Math.min($event.clientX, window.innerWidth - 170); menuY = Math.min($event.clientY, window.innerHeight - 150)"
+                                            @dragover.prevent.stop="(entry.type === 'dir' || entry.type === 'drive') && !pane.zip ? dropTarget = entry.path : dropTarget = pane.id + '::__self'"
+                                            @drop.prevent.stop="handleDrop($event, pane, (entry.type === 'dir' || entry.type === 'drive') && !pane.zip ? entry.path : (pane.zip ? null : pane.path))"
+                                            @click="select(pane, entry, $event)" @dblclick="open(pane, entry)"
+                                            @contextmenu.prevent.stop="showMenu(pane, entry, $event)"
+                                            :data-cursor="pane.cursor === entry.path" :aria-selected="isSelected(pane, entry)"
                                             :style="dropTarget === entry.path ? 'background-color:' + machine(pane).color + '1f' : ''"
-                                            class="relative border-b border-stone-50 hover:bg-stone-50/80 group">
-                                            <td class="px-3 py-2">
+                                            class="border-b border-stone-50 group cursor-default"
+                                            :class="isSelected(pane, entry) ? 'bg-tan-500/20' : 'hover:bg-stone-50/80'">
+                                            <td class="px-3 py-2 max-w-0 w-full">
                                                 <div class="flex items-center gap-2 min-w-0">
                                                     <span x-html="fileIcon(entry.type, entry.name)"></span>
                                                     <template x-if="isRenaming(pane, entry)">
-                                                        <span class="flex items-center gap-1 w-full">
-                                                            <input type="text" x-model="renaming.value" @keydown.enter="confirmRename()" @keydown.escape="renaming = null"
+                                                        <span class="flex items-center gap-1 w-full" @click.stop @dblclick.stop>
+                                                            <input type="text" x-model="renaming.value" @keydown.enter.stop="confirmRename()" @keydown.escape.stop="renaming = null"
                                                                    x-init="$nextTick(() => $el.select())" class="text-sm border-tan-400 rounded px-1 py-0.5 w-full focus:ring-tan-400">
                                                             <button @click="confirmRename()" class="text-tan-600 shrink-0"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg></button>
                                                         </span>
                                                     </template>
                                                     <template x-if="!isRenaming(pane, entry) && (entry.type === 'dir' || entry.type === 'drive')">
-                                                        <button @click="navigate(pane, entry.path)" class="truncate text-stone-700 hover:text-tan-700 text-left" x-text="entry.name"></button>
+                                                        <button @click.stop="$event.ctrlKey || $event.shiftKey || $event.metaKey ? select(pane, entry, $event) : open(pane, entry)" class="truncate text-stone-700 hover:text-tan-700 text-left" x-text="entry.name"></button>
                                                     </template>
                                                     <template x-if="!isRenaming(pane, entry) && entry.type === 'file'">
-                                                        <span class="truncate text-stone-700" x-text="entry.name"></span>
+                                                        <span class="truncate text-stone-700" x-text="entry.name" :title="entry.name"></span>
                                                     </template>
+                                                    <span x-show="markOf(pane, entry)" class="ml-auto shrink-0 text-[10px] font-semibold uppercase rounded px-1.5 py-0.5 bg-tan-200 text-tan-900" x-text="markOf(pane, entry)"></span>
                                                 </div>
                                             </td>
                                             <td class="px-3 py-2 text-right text-stone-400 text-xs whitespace-nowrap" x-text="entry.size !== null && entry.size !== undefined ? humanSize(entry.size) : '—'"></td>
-                                            <td class="px-3 py-2 text-right relative">
-                                                <button @click="menu = !menu; menuX = Math.min($event.clientX, window.innerWidth - 170); menuY = Math.min($event.clientY, window.innerHeight - 150)" class="p-1 rounded hover:bg-stone-200 text-stone-400 opacity-0 group-hover:opacity-100 transition">
+                                            <td class="px-3 py-2 text-right">
+                                                <button @click.stop="showMenu(pane, entry, $event)" @dblclick.stop class="p-1 rounded hover:bg-stone-200 text-stone-400 opacity-0 group-hover:opacity-100 transition" aria-label="Actions">
                                                     <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zm0 6a2 2 0 110-4 2 2 0 010 4zm0 6a2 2 0 110-4 2 2 0 010 4z"/></svg>
                                                 </button>
-                                                <div x-show="menu" x-cloak @click.outside="menu = false" :style="'top: ' + menuY + 'px; left: ' + menuX + 'px;'" class="fixed w-40 bg-paper rounded-lg shadow-panel ring-1 ring-stone-200 py-1 z-40 text-left">
-                                                    <template x-if="entry.type === 'file'">
-                                                        <div>
-                                                            <button @click="openPreview(pane, entry); menu = false" class="w-full text-left px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-50">Preview</button>
-                                                            <a :href="downloadUrl(pane, entry)" download @click="menu = false" class="block w-full text-left px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-50">Download</a>
-                                                        </div>
-                                                    </template>
-                                                    <template x-if="entry.type !== 'drive' && machine(pane).canWrite">
-                                                        <div>
-                                                            <button @click="startRename(pane, entry); menu = false" class="w-full text-left px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-50">Rename</button>
-                                                            <button @click="menu = false; remove(pane, entry)" class="w-full text-left px-3 py-1.5 text-sm text-red-600 hover:bg-red-50">Delete</button>
-                                                        </div>
-                                                    </template>
-                                                </div>
                                             </td>
                                         </tr>
                                     </template>
@@ -315,15 +385,19 @@
                         </template>
 
                         <template x-if="pane.search.results === null && visible(pane).length > 0 && pane.view === 'grid'">
-                            <div class="grid grid-cols-3 gap-3 p-3">
-                                <template x-for="entry in visible(pane)" :key="entry.path">
+                            <div class="grid grid-cols-3 gap-3 p-3" @click.self="clearSelection(pane)">
+                                <template x-for="entry in visible(pane).slice(0, pane.limit)" :key="entry.path">
                                     <div :draggable="entry.type !== 'drive'"
                                          @dragstart="startDrag($event, pane, entry)" @dragend="endDrag()"
-                                         @dragover.prevent.stop="(entry.type === 'dir' || entry.type === 'drive') && (dropTarget = entry.path)"
-                                         @drop.prevent.stop="handleDrop($event, pane, (entry.type === 'dir' || entry.type === 'drive') ? entry.path : pane.path)"
-                                         @click="(entry.type === 'dir' || entry.type === 'drive') && navigate(pane, entry.path)"
+                                         @dragover.prevent.stop="(entry.type === 'dir' || entry.type === 'drive') && !pane.zip && (dropTarget = entry.path)"
+                                         @drop.prevent.stop="handleDrop($event, pane, (entry.type === 'dir' || entry.type === 'drive') && !pane.zip ? entry.path : (pane.zip ? null : pane.path))"
+                                         @click="(entry.type === 'dir' || entry.type === 'drive') && !$event.ctrlKey && !$event.shiftKey && !$event.metaKey ? open(pane, entry) : select(pane, entry, $event)"
+                                         @dblclick="entry.type === 'file' && open(pane, entry)"
+                                         @contextmenu.prevent.stop="showMenu(pane, entry, $event)"
+                                         :data-cursor="pane.cursor === entry.path" :title="entry.name"
                                          :style="dropTarget === entry.path ? 'background-color:' + machine(pane).color + '1f; box-shadow: inset 0 0 0 1px ' + machine(pane).color : ''"
-                                         class="flex flex-col items-center gap-1.5 p-3 rounded-lg hover:bg-stone-50 cursor-pointer text-center">
+                                         class="flex flex-col items-center gap-1.5 p-3 rounded-lg cursor-pointer text-center min-w-0"
+                                         :class="isSelected(pane, entry) ? 'bg-tan-500/20' : 'hover:bg-stone-50'">
                                         <template x-if="entry.type === 'file' && isPreviewableImage(entry.name)">
                                             <img :src="thumbUrl(pane, entry)" alt="" loading="lazy" class="w-12 h-12 object-cover rounded-md border border-stone-200 bg-stone-50">
                                         </template>
@@ -331,13 +405,134 @@
                                             <span x-html="fileIcon(entry.type, entry.name, true)"></span>
                                         </template>
                                         <span class="text-xs text-stone-600 truncate w-full" x-text="entry.name"></span>
+                                        <span x-show="markOf(pane, entry)" class="text-[10px] font-semibold uppercase rounded px-1.5 py-0.5 bg-tan-200 text-tan-900" x-text="markOf(pane, entry)"></span>
                                     </div>
                                 </template>
                             </div>
                         </template>
+
+                        <template x-if="pane.search.results === null && visible(pane).length > pane.limit">
+                            <button @click="pane.limit += 500" class="w-full py-3 text-xs text-tan-600 hover:bg-stone-50" x-text="'Show more (' + (visible(pane).length - pane.limit) + ' left)'"></button>
+                        </template>
                     </div>
                 </div>
             </template>
+        </div>
+    </div>
+
+    <!-- Actions menu -->
+    <div x-ref="menu" x-show="menu.open" x-cloak @click.outside="menu.open = false" @contextmenu.prevent :style="'top: ' + menu.y + 'px; left: ' + menu.x + 'px;'"
+         class="fixed w-60 bg-paper rounded-lg shadow-panel ring-1 ring-stone-200 py-1 z-40 text-left">
+        <template x-for="item in menuItems()" :key="item.label">
+            <button @click="runMenu(item)" :disabled="!!item.disabled" class="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-sm hover:bg-stone-50 disabled:opacity-40" :class="item.danger ? 'text-red-600' : 'text-stone-700'">
+                <span class="truncate" x-text="item.label"></span>
+                <span class="text-[10px] text-stone-400 shrink-0" x-text="item.key || ''"></span>
+            </button>
+        </template>
+        <p x-show="menuItems().length === 0" class="px-3 py-1.5 text-sm text-stone-400">Nothing to do here.</p>
+    </div>
+
+    <!-- Status and Undo -->
+    <div x-show="busy || toast" x-cloak class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 rounded-lg bg-black text-white text-sm px-4 py-2.5 shadow-panel max-w-[90vw]">
+        <span class="truncate" x-text="busy || (toast && toast.text)"></span>
+        <button x-show="!busy && toast && toast.canUndo" @click="undo()" class="font-semibold text-tan-300 hover:text-tan-200 shrink-0">Undo</button>
+    </div>
+
+    <!-- Recycle bin -->
+    <div x-show="bin.open" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6" x-on:click.self="bin.open = false">
+        <div class="bg-paper rounded-xl shadow-panel w-full max-w-2xl max-h-[80vh] flex flex-col overflow-hidden">
+            <div class="flex items-center justify-between px-4 py-3 border-b border-stone-100">
+                <span class="text-sm font-medium text-stone-800" x-text="'Recycle bin — ' + machine({ machineId: bin.machineId }).name"></span>
+                <button @click="bin.open = false" class="text-stone-400 hover:text-stone-600" aria-label="Close">&times;</button>
+            </div>
+            <p x-show="bin.error" class="px-4 py-2 text-xs text-red-500" x-text="bin.error"></p>
+            <div class="overflow-y-auto">
+                <p x-show="bin.loading" class="p-8 text-center text-sm text-stone-400">Loading…</p>
+                <p x-show="!bin.loading && !bin.error && bin.items.length === 0" class="p-8 text-center text-sm text-stone-400">The recycle bin is empty.</p>
+                <template x-for="i in bin.items" :key="i.id">
+                    <div class="flex items-center gap-3 px-4 py-2 border-b border-stone-50">
+                        <span x-html="fileIcon(i.type, i.name)"></span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate text-sm text-stone-700" x-text="i.name"></span>
+                            <span class="block truncate text-[10px] text-stone-400" x-text="i.original + ' · deleted ' + new Date(i.deleted).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short', hour12: true })"></span>
+                        </span>
+                        <span class="text-xs text-stone-400 whitespace-nowrap" x-text="i.size !== null && i.size !== undefined ? humanSize(i.size) : ''"></span>
+                        <button @click="binAction('restore', { id: i.id })" class="text-xs px-2 py-1 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Restore</button>
+                        <button @click="binAction('purge', { id: i.id })" class="text-xs text-red-600 hover:underline">Delete forever</button>
+                    </div>
+                </template>
+            </div>
+            <div class="flex items-center justify-between gap-3 px-4 py-3 border-t border-stone-100">
+                <span class="text-xs text-stone-400">Items are removed for good after 30 days (set per agent).</span>
+                <button x-show="bin.items.length > 0" @click="binAction('purge', { all: true })" class="text-xs text-red-600 hover:underline shrink-0">Empty recycle bin</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bulk rename -->
+    <div x-show="bulk.open" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6" x-on:click.self="bulk.open = false">
+        <div class="bg-paper rounded-xl shadow-panel w-full max-w-2xl max-h-[80vh] flex flex-col overflow-hidden">
+            <div class="flex items-center justify-between px-4 py-3 border-b border-stone-100">
+                <span class="text-sm font-medium text-stone-800">Rename several items</span>
+                <button @click="bulk.open = false" class="text-stone-400 hover:text-stone-600" aria-label="Close">&times;</button>
+            </div>
+            <div class="px-4 py-3 border-b border-stone-100 space-y-2 text-sm">
+                <div class="flex gap-4 text-stone-700">
+                    <label class="flex items-center gap-1.5"><input type="radio" value="replace" x-model="bulk.mode" class="text-tan-600"> Find and replace</label>
+                    <label class="flex items-center gap-1.5"><input type="radio" value="affix" x-model="bulk.mode" class="text-tan-600"> Add text</label>
+                    <label class="flex items-center gap-1.5"><input type="radio" value="number" x-model="bulk.mode" class="text-tan-600"> Number them</label>
+                </div>
+                <div x-show="bulk.mode === 'replace'" class="flex gap-2">
+                    <input type="text" x-model="bulk.find" placeholder="Find" class="flex-1 text-sm rounded-md border-stone-200">
+                    <input type="text" x-model="bulk.replace" placeholder="Replace with" class="flex-1 text-sm rounded-md border-stone-200">
+                </div>
+                <div x-show="bulk.mode === 'affix'" class="flex gap-2">
+                    <input type="text" x-model="bulk.prefix" placeholder="Add before the name" class="flex-1 text-sm rounded-md border-stone-200">
+                    <input type="text" x-model="bulk.suffix" placeholder="Add after the name" class="flex-1 text-sm rounded-md border-stone-200">
+                </div>
+                <div x-show="bulk.mode === 'number'" class="flex gap-2">
+                    <input type="text" x-model="bulk.base" placeholder="New name" class="flex-1 text-sm rounded-md border-stone-200">
+                    <label class="flex items-center gap-1.5 text-stone-600">Start <input type="number" min="0" x-model="bulk.start" class="w-20 text-sm rounded-md border-stone-200"></label>
+                    <label class="flex items-center gap-1.5 text-stone-600">Digits <input type="number" min="1" max="6" x-model="bulk.digits" class="w-16 text-sm rounded-md border-stone-200"></label>
+                </div>
+            </div>
+            <div class="overflow-y-auto text-xs">
+                <template x-for="p in bulkPlan()" :key="p.path">
+                    <div class="grid grid-cols-2 gap-3 px-4 py-1.5 border-b border-stone-50">
+                        <span class="truncate text-stone-400" x-text="p.old"></span>
+                        <span class="truncate" :class="p.problem ? 'text-red-600' : (p.name === p.old ? 'text-stone-400' : 'text-stone-800')" x-text="p.name + (p.problem ? ' — ' + p.problem : '')"></span>
+                    </div>
+                </template>
+            </div>
+            <div class="flex justify-end gap-2 px-4 py-3 border-t border-stone-100">
+                <button @click="bulk.open = false" class="px-3 py-1.5 text-sm rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100">Cancel</button>
+                <button @click="applyBulk()" :disabled="!bulkReady()" class="px-3 py-1.5 text-sm rounded-md bg-tan-500 hover:bg-tan-600 text-black font-medium disabled:opacity-40">Rename</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Keyboard shortcuts -->
+    <div x-show="help" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-6" x-on:click.self="help = false">
+        <div class="bg-paper rounded-xl shadow-panel w-full max-w-md overflow-hidden">
+            <div class="flex items-center justify-between px-4 py-3 border-b border-stone-100">
+                <span class="text-sm font-medium text-stone-800">Keyboard shortcuts</span>
+                <button @click="help = false" class="text-stone-400 hover:text-stone-600" aria-label="Close">&times;</button>
+            </div>
+            <dl class="grid grid-cols-2 gap-x-4 gap-y-1.5 p-4 text-sm text-stone-600">
+                <dt class="font-medium text-stone-800">↑ ↓</dt><dd>Move (Shift selects more)</dd>
+                <dt class="font-medium text-stone-800">Enter</dt><dd>Open</dd>
+                <dt class="font-medium text-stone-800">Backspace</dt><dd>Up a folder</dd>
+                <dt class="font-medium text-stone-800">Space</dt><dd>Preview</dd>
+                <dt class="font-medium text-stone-800">Ctrl+A</dt><dd>Select all</dd>
+                <dt class="font-medium text-stone-800">Ctrl+C / X / V</dt><dd>Copy, cut, paste</dd>
+                <dt class="font-medium text-stone-800">F2</dt><dd>Rename</dd>
+                <dt class="font-medium text-stone-800">Delete</dt><dd>To the recycle bin</dd>
+                <dt class="font-medium text-stone-800">Shift+Delete</dt><dd>Delete permanently</dd>
+                <dt class="font-medium text-stone-800">Ctrl+Z</dt><dd>Undo</dd>
+                <dt class="font-medium text-stone-800">Alt+T / Alt+W</dt><dd>New tab, close tab</dd>
+                <dt class="font-medium text-stone-800">Tab</dt><dd>Next pane (with a selection)</dd>
+                <dt class="font-medium text-stone-800">Esc</dt><dd>Close or clear</dd>
+            </dl>
         </div>
     </div>
 </div>

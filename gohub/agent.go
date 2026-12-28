@@ -268,10 +268,20 @@ type SearchResult struct {
 // Search waits up to 30 s: the agent caps its own walk at 10 s, and a slow
 // disk can take a while to answer after that.
 func (a *AgentClient) Search(ctx context.Context, path, query string) (SearchResult, error) {
+	return a.search(ctx, url.Values{"path": {path}, "query": {query}})
+}
+
+// SearchIndexed lets agents 1.5.0 and later answer from their name index;
+// older ones ignore the flag and read the disk.
+func (a *AgentClient) SearchIndexed(ctx context.Context, path, query string) (SearchResult, error) {
+	return a.search(ctx, url.Values{"path": {path}, "query": {query}, "index": {"1"}})
+}
+
+func (a *AgentClient) search(ctx context.Context, params url.Values) (SearchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var out SearchResult
-	req, err := a.newRequest(ctx, http.MethodGet, "/api/search", url.Values{"path": {path}, "query": {query}}, nil)
+	req, err := a.newRequest(ctx, http.MethodGet, "/api/search", params, nil)
 	if err != nil {
 		return out, err
 	}
@@ -386,8 +396,12 @@ func (a *AgentClient) Open(ctx context.Context, endpoint, path string) (*Stream,
 // Agent 1.1.0 ignores it and sends the whole file (200); an agent that
 // honours it answers 206, which the caller passes on.
 func (a *AgentClient) OpenRange(ctx context.Context, endpoint, path, rangeHeader string) (*Stream, error) {
+	return a.open(ctx, endpoint, url.Values{"path": {path}}, rangeHeader)
+}
+
+func (a *AgentClient) open(ctx context.Context, endpoint string, query url.Values, rangeHeader string) (*Stream, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	req, err := a.newRequest(ctx, http.MethodGet, endpoint, url.Values{"path": {path}}, nil)
+	req, err := a.newRequest(ctx, http.MethodGet, endpoint, query, nil)
 	if err != nil {
 		cancel()
 		return nil, err
