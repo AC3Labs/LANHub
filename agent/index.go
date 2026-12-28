@@ -73,14 +73,20 @@ func indexRoots() []string {
 	return out
 }
 
-func skipWhenIndexing(path string) bool {
+// isPseudo reports Linux folders that are windows into the running system
+// and hold no files of their own.
+func isPseudo(path string) bool {
 	if runtime.GOOS != "windows" {
 		switch path {
-		case "/proc", "/sys", "/dev", "/run", "/var/lib/docker":
+		case "/proc", "/sys", "/dev", "/run":
 			return true
 		}
 	}
 	return false
+}
+
+func skipWhenIndexing(path string) bool {
+	return isPseudo(path) || (runtime.GOOS != "windows" && path == "/var/lib/docker")
 }
 
 func buildIndex(roots []string, limit int) *indexData {

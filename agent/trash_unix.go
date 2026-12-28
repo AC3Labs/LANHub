@@ -51,3 +51,28 @@ func prepareBin(bin string) error {
 	}
 	return os.Chmod(bin, 0700)
 }
+
+// fileKey identifies a file that has more than one name (hard links).
+type fileKey struct{ dev, ino uint64 }
+
+func hardLink(info os.FileInfo) (fileKey, bool) {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || st.Nlink < 2 {
+		return fileKey{}, false
+	}
+	return fileKey{uint64(st.Dev), uint64(st.Ino)}, true
+}
+
+// driveOf is the filesystem a folder is on.
+func driveOf(path string) uint64 {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return 0
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return uint64(st.Dev)
+	}
+	return 0
+}
+
+func cloudOnly(os.FileInfo) bool { return false }

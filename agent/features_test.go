@@ -2,8 +2,14 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -233,5 +239,100 @@ func TestTrashIgnoresABinThatIsReallyALink(t *testing.T) {
 	}
 	if read(t, filepath.Join(root, "f.txt")) != "x" {
 		t.Fatal("file lost")
+	}
+}
+
+func TestThumbIsSmallAndTurnedTheRightWay(t *testing.T) {
+	root := shared(t)
+	img := image.NewRGBA(image.Rect(0, 0, 800, 400))
+	for y := 0; y < 400; y++ {
+		for x := 0; x < 400; x++ {
+			img.Set(x, y, color.RGBA{255, 0, 0, 255}) // left half red
+		}
+	}
+	var plain bytes.Buffer
+	if err := jpeg.Encode(&plain, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	// An EXIF block saying "turn a quarter clockwise", as phones write.
+	tiff := []byte{'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0}
+	app1 := append([]byte("Exif\x00\x00"), tiff...)
+	turned := append([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0, byte(len(app1) + 2)}, app1...)
+	turned = append(turned, plain.Bytes()[2:]...)
+	p := filepath.Join(root, "phone.jpg")
+	os.WriteFile(p, turned, 0644)
+
+	b, err := makeThumb(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := jpeg.Decode(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Bounds().Dx() != 96 || out.Bounds().Dy() != 192 {
+		t.Fatalf("size %v", out.Bounds())
+	}
+	top, _, _, _ := out.At(48, 20).RGBA()
+	_, bottomG, _, _ := out.At(48, 170).RGBA()
+	if top>>8 < 200 || bottomG>>8 > 60 {
+		t.Fatalf("not turned: top %d bottom %d", top>>8, bottomG>>8)
+	}
+	write(t, filepath.Join(root, "no.jpg"), "not a picture")
+	if _, err := makeThumb(filepath.Join(root, "no.jpg")); err == nil {
+		t.Fatal("made a thumbnail of text")
+	}
+}
+
+func TestScanTotalsFoldersAndListsBigFiles(t *testing.T) {
+	root := shared(t)
+	write(t, filepath.Join(root, "a", "big.bin"), strings.Repeat("x", 5000))
+	write(t, filepath.Join(root, "a", "b", "mid.bin"), strings.Repeat("y", 3000))
+	write(t, filepath.Join(root, "small.txt"), "s")
+	write(t, filepath.Join(root, trashDirName, "old", "junk"), strings.Repeat("z", 9000))
+	os.Link(filepath.Join(root, "a", "big.bin"), filepath.Join(root, "a", "again.bin"))
+	j, err := scans.start(root, 2000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200; i++ {
+		j.mu.Lock()
+		done := j.status == "done"
+		j.mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	got, err := j.usage(root)
+	if err != nil || len(got) != 2 || got[0].Name != "a" {
+		t.Fatalf("%v %+v", err, got)
+	}
+	wantSize := int64(8000)
+	if runtime.GOOS == "windows" {
+		wantSize = 13000 // the second name of big.bin counts there
+	}
+	if got[0].Size != wantSize {
+		t.Fatalf("folder size %d, want %d", got[0].Size, wantSize)
+	}
+	for _, f := range j.files {
+		if f.Size < 2000 || inTrash(f.Path) {
+			t.Fatalf("listed %+v", f)
+		}
+	}
+	if _, err := j.usage(filepath.Dir(root)); err == nil {
+		t.Fatal("looked outside the scan")
+	}
+}
+
+func TestQuickHashSeesTheEndOfAFile(t *testing.T) {
+	root := shared(t)
+	same := strings.Repeat("a", 200_000)
+	write(t, filepath.Join(root, "1"), same+"1")
+	write(t, filepath.Join(root, "2"), same+"2")
+	write(t, filepath.Join(root, "3"), same+"1")
+	h := func(n string) string { s, _ := quickHash(filepath.Join(root, n)); return s }
+	if h("1") == h("2") || h("1") != h("3") {
+		t.Fatal("quick hash")
 	}
 }

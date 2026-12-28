@@ -548,9 +548,9 @@ func TestFolderRelayRefusesToMergeAndFailsOnUnreadableSubfolders(t *testing.T) {
 	}
 
 	// Again: the destination folder now exists, so it must refuse to merge.
-	_, out = c.postJSON("/api/drop", map[string]any{"source_machine": s, "source_path": "/in/photos", "name": "photos", "target_machine": d, "target_dir": "/out", "copy": true, "is_dir": true})
-	if status, msg, _ := waitRelay(t, h, int64(out["relay_id"].(float64))); status != "error" || !strings.Contains(msg, "already exists") {
-		t.Fatalf("merge into existing folder: %s %q", status, msg)
+	resp, body := c.postJSON("/api/drop", map[string]any{"source_machine": s, "source_path": "/in/photos", "name": "photos", "target_machine": d, "target_dir": "/out", "copy": true, "is_dir": true})
+	if msg, _ := body["message"].(string); resp.StatusCode != 409 || !strings.Contains(msg, "already exists") {
+		t.Fatalf("merge into existing folder: %d %v", resp.StatusCode, body)
 	}
 
 	// An unreadable subfolder fails a move, and nothing is deleted.

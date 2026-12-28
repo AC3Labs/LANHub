@@ -171,6 +171,20 @@ Administrators (Windows); one owned by anyone else isn't used. Items are purged 
 
 With `allowed_roots` set, `GET /api/drives` now returns those folders instead of the drives above them.
 
+## Agent 1.6.0
+
+Features `thumb` and `scan`.
+
+- `GET /api/thumb?path=` returns a JPEG at most 192 pixels wide or high, turned according to the photo's EXIF
+  orientation. JPEG, PNG and GIF; `415` otherwise or over 80 megapixels.
+- `POST /api/scans` `{path, min_size}` starts adding up a folder and returns `{id}`; `429` when two scans are
+  already running. Links aren't followed, other drives mounted inside and cloud-only files aren't counted.
+- `GET /api/scans/{id}?dir=` gives progress and, once `done`, what's directly inside `dir` (biggest first) and
+  the largest files.
+- `GET /api/scans/{id}/files` lists the files of at least `min_size` (when it was above 0).
+- `POST /api/scans/{id}/cancel`.
+- `GET /api/hash?path=&quick=1` hashes only the first and last 64 KB.
+
 ## Error format
 
 Any non-2xx response body:

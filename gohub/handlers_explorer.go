@@ -462,6 +462,12 @@ func (app *App) apiDrop(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if src.ID != dst.ID {
+		// The hub's own relay writes over whatever is there, so refuse here.
+		// "Replace" in the Explorer moves the old one to the recycle bin first.
+		if app.taken(r.Context(), dst, destination) {
+			dropRefused(w, r, http.StatusConflict, destination+" already exists.")
+			return
+		}
 		id, err := app.relays.Start(src, b.SourcePath, dst, destination, b.Copy, b.IsDir, userFrom(r).ID)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"message": err.Error()})
@@ -492,6 +498,7 @@ func (app *App) apiDrop(w http.ResponseWriter, r *http.Request) {
 // ---- transfers panel ----
 
 type panelJob struct {
+	ID        int64   `json:"id,omitempty"` // relays only; used to cancel
 	Kind      string  `json:"kind"`
 	Label     string  `json:"label"`
 	Status    string  `json:"status"`
@@ -548,7 +555,7 @@ func (app *App) apiTransfers(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	if len(ids) > 0 {
-		rows, err := app.store.db.Query(`SELECT r.kind, r.destination_path, r.status, r.error, m.color, r.created_at, r.completed_at, coalesce(r.bytes_transferred, 0)
+		rows, err := app.store.db.Query(`SELECT r.id, r.kind, r.destination_path, r.status, r.error, m.color, r.created_at, r.completed_at, coalesce(r.bytes_transferred, 0)
 			FROM relay_transfers r JOIN machines m ON m.id = r.destination_machine_id
 			WHERE r.destination_machine_id IN (`+strings.Join(ids, ",")+`) AND r.created_at >= ?
 			ORDER BY r.created_at DESC LIMIT 50`, time.Now().UTC().Add(-10*time.Minute).Format(dbTime))
@@ -557,8 +564,8 @@ func (app *App) apiTransfers(w http.ResponseWriter, r *http.Request) {
 			for rows.Next() {
 				var kind, dest, status, color, created string
 				var errMsg, completed nullStr
-				var bytes int64
-				if rows.Scan(&kind, &dest, &status, &errMsg, &color, &created, &completed, &bytes) != nil {
+				var bytes, id int64
+				if rows.Scan(&id, &kind, &dest, &status, &errMsg, &color, &created, &completed, &bytes) != nil {
 					continue
 				}
 				running := status == "queued" || status == "downloading" || status == "uploading"
@@ -580,7 +587,7 @@ func (app *App) apiTransfers(w http.ResponseWriter, r *http.Request) {
 					e = &errMsg.String
 				}
 				ct, _ := parseTimeText(created)
-				jobs = append(jobs, panelJob{Kind: kind, Label: baseName(dest), Status: st, Percent: pct, Error: e, Color: string(safeColor(color)), CreatedAt: ct.Format(time.RFC3339), Bytes: bytes})
+				jobs = append(jobs, panelJob{ID: id, Kind: kind, Label: baseName(dest), Status: st, Percent: pct, Error: e, Color: string(safeColor(color)), CreatedAt: ct.Format(time.RFC3339), Bytes: bytes})
 			}
 		}
 	}

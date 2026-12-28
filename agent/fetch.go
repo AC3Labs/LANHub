@@ -222,6 +222,15 @@ func handleHash(w http.ResponseWriter, r *http.Request) {
 		handleErr(w, err)
 		return
 	}
+	if queryParam(r, "quick") == "1" {
+		sum, err := quickHash(filePath)
+		if err != nil {
+			writeError(w, 404, filePath+" is not a file.")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"path": filePath, "sha256": sum})
+		return
+	}
 	f, err := os.Open(filePath)
 	if err != nil {
 		writeError(w, 404, filePath+" is not a file.")

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -25,10 +26,12 @@ type RelayManager struct {
 	app    *App
 	mu     sync.Mutex
 	totals map[string]int64 // destination path -> expected bytes, for progress
+
+	cancels map[int64]context.CancelFunc // relays still running
 }
 
 func newRelayManager(app *App) *RelayManager {
-	return &RelayManager{app: app, totals: map[string]int64{}}
+	return &RelayManager{app: app, totals: map[string]int64{}, cancels: map[int64]context.CancelFunc{}}
 }
 
 const maxFolderDepth = 64
@@ -64,7 +67,8 @@ func (rm *RelayManager) Start(src *Machine, srcPath string, dst *Machine, dstPat
 		return 0, err
 	}
 	id, _ := res.LastInsertId()
-	go rm.run(id, src, srcPath, dst, dstPath, kind, isDir)
+	ctx := rm.register(id)
+	go rm.run(ctx, id, src, srcPath, dst, dstPath, kind, isDir)
 	return id, nil
 }
 
@@ -78,7 +82,29 @@ func (rm *RelayManager) RunSync(src *Machine, srcPath string, dst *Machine, dstP
 		return err
 	}
 	id, _ := res.LastInsertId()
-	return rm.run(id, src, srcPath, dst, dstPath, "copy", false)
+	return rm.run(rm.register(id), id, src, srcPath, dst, dstPath, "copy", false)
+}
+
+// register gives a relay the context that Cancel stops. It happens before
+// the relay starts, so a queued one can be cancelled too.
+func (rm *RelayManager) register(id int64) context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	rm.mu.Lock()
+	rm.cancels[id] = cancel
+	rm.mu.Unlock()
+	return ctx
+}
+
+// Cancel stops a running relay. Files already copied stay; a move keeps
+// its original.
+func (rm *RelayManager) Cancel(id int64) bool {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	cancel, ok := rm.cancels[id]
+	if ok {
+		cancel()
+	}
+	return ok
 }
 
 type relayJob struct {
@@ -95,14 +121,22 @@ type relayJob struct {
 	directFiles int
 }
 
-func (rm *RelayManager) run(id int64, src *Machine, srcPath string, dst *Machine, dstPath, kind string, isDir bool) (err error) {
+func (rm *RelayManager) run(ctx context.Context, id int64, src *Machine, srcPath string, dst *Machine, dstPath, kind string, isDir bool) (err error) {
 	db := rm.app.store.db
-	j := &relayJob{rm: rm, id: id, src: src, dst: dst, ctx: context.Background()}
+	j := &relayJob{rm: rm, id: id, src: src, dst: dst, ctx: ctx}
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("internal error: %v", p)
 		}
+		cancelled := ctx.Err() != nil
+		rm.Cancel(id) // releases the context
+		rm.mu.Lock()
+		delete(rm.cancels, id)
+		rm.mu.Unlock()
 		if err != nil {
+			if cancelled {
+				err = errors.New("Cancelled. Files already copied are still there; nothing was deleted.")
+			}
 			log.Printf("relay #%d failed: %v", id, err)
 			db.Exec(`UPDATE relay_transfers SET status = 'error', error = ?, bytes_transferred = ?, completed_at = ?, updated_at = ? WHERE id = ?`,
 				err.Error(), j.bytes.Load(), nowDB(), nowDB(), id)
@@ -139,6 +173,9 @@ func (rm *RelayManager) run(id int64, src *Machine, srcPath string, dst *Machine
 		err = j.copyFile(e, dstPath)
 	} else {
 		err = j.relayFile(srcPath, dstPath)
+	}
+	if err == nil {
+		err = j.ctx.Err()
 	}
 	if err != nil {
 		return err

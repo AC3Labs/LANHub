@@ -28,6 +28,10 @@ computer a file is on.
 - Multi-select, copy, cut and paste, bulk rename, and keyboard shortcuts.
 - ZIP files open like folders; compress and extract without downloading.
 - Folder compare: see what's missing or different between two machines.
+- Disk usage: see which folders and files are filling a drive.
+- Duplicate file finder, across one computer or several.
+- Pinned folders, photo thumbnails, and a keep both, replace or skip choice when
+  a name is taken.
 
 **Find and preview**
 
@@ -38,7 +42,7 @@ computer a file is on.
 **Transfer and sync**
 
 - Direct machine-to-machine transfers, checksum-verified and resumable, with a
-  progress queue. Needs agent 1.3.0 or later on both; otherwise the hub relays.
+  progress queue you can cancel from. Needs agent 1.3.0 or later on both; otherwise the hub relays.
 - Scheduled one-way or mirror sync, with conflict detection; a file that changed
   since the last scan is never silently overwritten.
 
@@ -51,6 +55,8 @@ computer a file is on.
 - Optional HTTPS between the hub and each agent.
 
 ![LANHub recycle bin with restore and delete forever](docs/images/recycle-bin.png)
+
+![LANHub duplicate file finder showing matching files across three computers](docs/images/duplicates.png)
 
 See `docs/AGENT_API.md` for the full hub↔agent wire contract.
 

@@ -33,6 +33,7 @@ type App struct {
 
 	media mediaConfig
 	plans planCache
+	dups  dupBook
 	upd   *updater
 
 	agentBuilds *agentBundle // agent builds to install and push; nil if built without
@@ -207,6 +208,7 @@ func (app *App) routes() http.Handler {
 	mux.Handle("POST /api/machines/{id}/delete", auth(app.apiDelete))
 	mux.Handle("POST /api/machines/{id}/upload", auth(app.apiUpload))
 	app.fileRoutes(mux, auth)
+	app.toolRoutes(mux, auth)
 	mux.Handle("GET /api/machines/{id}/search", auth(app.apiSearch))
 	mux.Handle("GET /api/search", auth(app.apiGlobalSearch))
 	mux.Handle("POST /api/drop", auth(app.apiDrop))

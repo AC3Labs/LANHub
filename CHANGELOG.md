@@ -3,6 +3,22 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.18.0.0] - 2026-12-28
+
+### Added
+- **Disk usage:** see which folders and files fill a drive, and delete from there.
+- **Duplicate finder:** files with the same contents, on one computer or across several. One copy of each
+  always stays, and the rest go to the recycle bin.
+- **A choice when a name is taken:** Keep both, Replace (the old one goes to the recycle bin) or Skip.
+- **Cancel** a transfer between computers from the Transfers box.
+- **Pinned folders**, a **Modified** column, and real thumbnails in grid view.
+
+### Fixed
+- Uploading a file, or copying one through the hub, could silently write over a file of the same name.
+
+### Changed
+- Needs agent 1.6.0 for disk usage, duplicates and small thumbnails.
+
 ## [0.17.0.0] - 2026-12-28
 
 ### Added

@@ -12,7 +12,7 @@ function explorer(machines, firstId, userId) {
     const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* private window */ } };
     const isDir = e => e.type === 'dir' || e.type === 'drive';
 
-    return {
+    return Object.assign(explorerTools(userId), {
         machines,
         panes: [],
         activeId: null,
@@ -314,6 +314,8 @@ function explorer(machines, firstId, userId) {
                 add('Delete permanently…', () => this.remove(pane, true), { key: 'Shift+Del', danger: true });
             }
             if (write && pane.path !== null && !movable.length) add('New folder', () => this.mkdir(pane));
+            if (one && isDir(one)) add('Disk usage', () => this.openUsage(pane, one.path));
+            if (!chosen.length && pane.path !== null) add('Disk usage of this folder', () => this.openUsage(pane));
             return items;
         },
         runMenu(item) {
@@ -539,18 +541,41 @@ function explorer(machines, firstId, userId) {
         // transfer copies or moves items into dir on the pane's machine.
         async transfer(sourceMachine, items, pane, dir, copy) {
             const target = pane.machineId;
+            const source = { machineId: sourceMachine };
+            const trim = p => p === null ? '' : p.replace(/[\\/]+$/, '');
+            const fold = p => this.machine(pane).os === 'linux' ? trim(p) : trim(p).toLowerCase();
+            const sameFolder = sourceMachine === target && items.every(i => fold(this.parentOf(source, i.path)) === fold(dir));
+            if (sameFolder && !copy) return;
+            let plan;
+            try { plan = await this.planNames(pane, dir, items, sameFolder); }
+            catch (e) { pane.error = e.message; return; }
+            if (!plan || !plan.length) return;
             const done = [];
-            let failure = null, relayed = false;
-            this.busy = (copy ? 'Copying ' : 'Moving ') + items.length + (items.length === 1 ? ' item…' : ' items…');
-            for (const item of items) {
+            let failure = null, relayed = false, replaced = 0;
+            const count = plan.length + (plan.length === 1 ? ' item' : ' items');
+            this.busy = (copy ? 'Copying ' : 'Moving ') + count + '…';
+            for (const { item, name, replaces } of plan) {
+                let old = null;
                 try {
+                    if (replaces) {
+                        // Binning the folder an item is in would bin the item too.
+                        if (sourceMachine === target && (fold(item.path) + this.sep(pane)).startsWith(fold(replaces.path) + this.sep(pane))) {
+                            throw new Error('"' + item.name + '" is inside what it would replace.');
+                        }
+                        old = await this.binExisting(target, replaces.path);
+                    }
                     const res = await api('POST', '/api/drop', {
-                        source_machine: sourceMachine, source_path: item.path, name: item.name, target_machine: target,
+                        source_machine: sourceMachine, source_path: item.path, name, target_machine: target,
                         target_dir: dir, copy, is_dir: item.type === 'dir',
                     });
+                    if (old) replaced++;
                     if (res && res.result === 'relay') relayed = true;
-                    else if (res && res.result === 'done') done.push({ item, made: this.join(pane, dir, item.name) });
-                } catch (e) { failure = e.message; }
+                    else if (res && res.result === 'done') done.push({ item, name, old, made: this.join(pane, dir, name) });
+                } catch (e) {
+                    failure = e.data && e.data.needs_permanent ? 'Couldn\'t replace "' + name + '": ' + e.message : e.message;
+                    // Put back what was set aside for a copy that didn't happen.
+                    if (old) await api('POST', '/api/machines/' + target + '/trash/restore', { id: old }).catch(() => {});
+                }
             }
             this.busy = null;
             if (relayed) window.dispatchEvent(new Event('lanhub:transfer-started'));
@@ -560,13 +585,15 @@ function explorer(machines, firstId, userId) {
                 this.remember((copy ? 'Copied ' : 'Moved ') + done.length + (done.length === 1 ? ' item' : ' items'), async () => {
                     for (const d of done) {
                         if (copy) await api('POST', '/api/machines/' + target + '/delete', { path: d.made });
-                        else await api('POST', '/api/drop', {
-                            source_machine: target, source_path: d.made, name: d.item.name, target_machine: sourceMachine,
-                            target_dir: this.parentOf(pane, d.item.path), copy: false, is_dir: d.item.type === 'dir',
-                        });
+                        else {
+                            const back = this.parentOf(source, d.item.path);
+                            await api('POST', '/api/drop', { source_machine: target, source_path: d.made, name: d.item.name,
+                                target_machine: sourceMachine, target_dir: back, copy: false, is_dir: d.item.type === 'dir' });
+                        }
+                        if (d.old) await api('POST', '/api/machines/' + target + '/trash/restore', { id: d.old });
                     }
                 });
-            }
+            } else if (replaced) this.say('The replaced files are in the recycle bin.', false);
             // Reload first, then show any error: a reload clears the pane's
             // error, which made a refused drop flash red and vanish.
             await Promise.all(this.panes.filter(p => p.machineId === sourceMachine || p.machineId === target).map(p => this.load(p)));
@@ -616,11 +643,18 @@ function explorer(machines, firstId, userId) {
             if (!items.length || (data.paneId === pane.id && dir === pane.path)) return;
             await this.transfer(src.machineId, items, pane, dir, !event.ctrlKey);
         },
-        upload(pane, files, dir) {
+        async upload(pane, files, dir) {
             dir = dir || pane.path;
             if (!files || !files.length || !dir || !this.canChange(pane)) return;
+            const list = [...files]; // the input is cleared as soon as we wait
+            let plan;
+            try {
+                plan = await this.planNames(pane, dir, list.map(f => ({ name: f.name, type: 'file', file: f })), false);
+                if (!plan || !plan.length) return;
+                for (const p of plan) if (p.replaces) await this.binExisting(pane.machineId, p.replaces.path);
+            } catch (e) { pane.error = e.message; return; }
             const fd = new FormData();
-            for (const f of files) fd.append('files', f, f.name);
+            for (const p of plan) fd.append('files', p.item.file, p.name);
             const xhr = new XMLHttpRequest();
             xhr.open('POST', '/api/machines/' + pane.machineId + '/upload?path=' + encodeURIComponent(dir));
             xhr.setRequestHeader('X-CSRF-Token', csrfToken());
@@ -742,9 +776,29 @@ function explorer(machines, firstId, userId) {
             a.click();
             a.remove();
         },
+        // The grid asks the agent for a small picture. Agents before 1.6.0, and
+        // formats they can't shrink, fall back to the picture itself if it
+        // isn't too big.
         thumbUrl(pane, entry) {
-            return pane.zip ? this.zipUrl(pane, entry) : '/machines/' + pane.machineId + '/preview?path=' + encodeURIComponent(entry.path);
+            if (pane.zip) return this.zipUrl(pane, entry);
+            if (entry.name.toLowerCase().endsWith('.svg')) return this.fullUrl(pane, entry);
+            return '/machines/' + pane.machineId + '/thumb?' + new URLSearchParams({ path: entry.path, v: entry.modified || '' });
         },
+        fullUrl(pane, entry) { return '/machines/' + pane.machineId + '/preview?path=' + encodeURIComponent(entry.path); },
+        thumbFailed(pane, entry, img) {
+            if (!pane.zip && !img.dataset.full && entry.size <= 4 * 1024 * 1024) {
+                img.dataset.full = '1';
+                img.src = this.fullUrl(pane, entry);
+                return;
+            }
+            img.outerHTML = fileIcon('file', entry.name, true);
+        },
+        shortDate(value) {
+            if (!value) return '';
+            const d = new Date(value);
+            return d.toLocaleDateString([], d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'numeric', day: 'numeric', year: '2-digit' });
+        },
+        fullDate(value) { return value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short', hour12: true }) : ''; },
 
         // -- compare --
         openCompare() {
@@ -842,13 +896,16 @@ function explorer(machines, firstId, userId) {
             const ctrl = event.ctrlKey || event.metaKey;
             if (key === 'Escape') {
                 if (this.previewUrl) return this.closePreview();
+                if (this.conflict.open) return this.answerConflict(null);
                 if (this.menu.open) return void (this.menu.open = false);
+                if (this.usage.open) return this.closeUsage();
+                if (this.dup.open) return void (this.dup.open = false);
                 if (this.bin.open || this.bulk.open || this.help) return void (this.bin.open = this.bulk.open = this.help = false);
                 if (this.compare.open) return this.stopCompare();
                 if (!typing && this.active()) this.clearSelection(this.active());
                 return;
             }
-            if (typing || this.bin.open || this.bulk.open || this.help) return;
+            if (typing || this.bin.open || this.bulk.open || this.help || this.conflict.open || this.usage.open || this.dup.open) return;
             const pane = this.active();
             if (!pane) return;
             const cursor = () => this.visible(pane).find(e => e.path === pane.cursor);
@@ -961,5 +1018,5 @@ function explorer(machines, firstId, userId) {
             this.activeId = pane.id;
             this.navigate(pane, this.parentOf(pane, r.path));
         },
-    };
+    });
 }

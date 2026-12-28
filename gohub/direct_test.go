@@ -254,16 +254,16 @@ func TestDirectTransferRejectsAChecksumMismatchAndKeepsTheSource(t *testing.T) {
 }
 
 func TestDirectTransferNeverOverwritesAnExistingFile(t *testing.T) {
-	h, c, src, dst, s, d := relaySetup(t)
+	_, c, src, dst, s, d := relaySetup(t)
 	enableDirect(src)
 	enableDirect(dst)
 	src.dirs["/in"] = true
 	src.files["/in/a.bin"] = []byte("new")
 	dst.dirs["/out"] = true
 	dst.files["/out/a.bin"] = []byte("keep me")
-	_, out := c.postJSON("/api/drop", map[string]any{"source_machine": s, "source_path": "/in/a.bin", "name": "a.bin", "target_machine": d, "target_dir": "/out", "copy": false})
-	if status, msg, _ := waitRelay(t, h, int64(out["relay_id"].(float64))); status != "error" || !strings.Contains(msg, "already exists") {
-		t.Fatalf("existing name: %s %q", status, msg)
+	resp, _ := c.postJSON("/api/drop", map[string]any{"source_machine": s, "source_path": "/in/a.bin", "name": "a.bin", "target_machine": d, "target_dir": "/out", "copy": false})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("existing name: %d", resp.StatusCode)
 	}
 	if string(dst.files["/out/a.bin"]) != "keep me" || len(dst.uploads) != 0 || len(src.deleted) != 0 {
 		t.Fatal("the existing file was replaced or the source deleted")

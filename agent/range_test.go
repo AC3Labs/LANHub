@@ -91,7 +91,7 @@ func TestPreviewOfAnImageSupportsRange(t *testing.T) {
 func TestHealthAdvertisesItsFeatures(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handleHealth(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
-	if body := rec.Body.String(); !contains(body, `"features":["range","fetch","self-update","trash","zip","index"]`) || !contains(body, `"version":"`+agentVersion+`"`) || !contains(body, `"arch":`) {
+	if body := rec.Body.String(); !contains(body, `"features":["range","fetch","self-update","trash","zip","index","thumb","scan"]`) || !contains(body, `"version":"`+agentVersion+`"`) || !contains(body, `"arch":`) {
 		t.Fatalf("health: %s", body)
 	}
 }

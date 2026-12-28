@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const agentVersion = "1.5.0"
+const agentVersion = "1.6.0"
 
 var logFilePath string
 
@@ -113,6 +113,8 @@ func setup() (*Config, *http.Server, error) {
 	mux.HandleFunc("POST /api/delete", handleDelete)
 	trash.routes(mux)
 	zipRoutes(mux)
+	scanRoutes(mux)
+	mux.HandleFunc("GET /api/thumb", handleThumb)
 	mux.HandleFunc("GET /api/search", handleIndexedSearch(newFileIndex(cfg.SearchIndex != nil && !*cfg.SearchIndex)))
 	mux.HandleFunc("POST /api/transfers", handleCreateTransfer(queue))
 	mux.HandleFunc("GET /api/transfers/{id}", handleGetTransfer(queue))

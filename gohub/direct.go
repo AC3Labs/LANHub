@@ -222,6 +222,9 @@ func (j *relayJob) directFile(src *Entry, dstPath string) error {
 	lastSeen := time.Now()
 	for f.Status == "fetching" {
 		time.Sleep(fetchPoll)
+		if err := j.ctx.Err(); err != nil {
+			return abort(err)
+		}
 		next, err := j.da.Fetch(j.ctx, f.ID)
 		if err != nil {
 			if time.Since(lastSeen) > fetchLostTime {
@@ -271,7 +274,7 @@ func (j *relayJob) copyFile(src *Entry, dstPath string) error {
 	if j.direct {
 		err := j.directFile(src, dstPath)
 		var nd errNoDirect
-		if !errors.As(err, &nd) {
+		if !errors.As(err, &nd) || j.ctx.Err() != nil {
 			return err
 		}
 		// One failure (say the destination can't reach the source) is

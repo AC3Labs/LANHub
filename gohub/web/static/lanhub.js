@@ -59,6 +59,12 @@ function transfersPanel() {
             if (document.hidden) return;
             try { this.jobs = await api('GET', '/api/transfers'); } catch (e) { /* keep the last list */ }
         },
+        async cancel(job) {
+            try { await api('POST', '/api/transfers/' + job.id + '/cancel', {}); } catch (e) { /* already finished */ }
+            this.poll();
+        },
+        cancelled(job) { return job.status === 'error' && (job.error || '').startsWith('Cancelled'); },
+        running(job) { return job.id && (job.status === 'running' || job.status === 'pending'); },
     };
 }
 

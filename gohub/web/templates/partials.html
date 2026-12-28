@@ -16,6 +16,7 @@
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/static/app.css?v={{.Version}}">
     <script src="/static/lanhub.js?v={{.Version}}"></script>
+    <script src="/static/tools.js?v={{.Version}}"></script>
     <script src="/static/explorer.js?v={{.Version}}"></script>
     <script defer src="/static/alpine.min.js"></script>
     <style>[x-cloak]{display:none !important}</style>
@@ -120,7 +121,8 @@
                             <span class="truncate text-stone-700" x-text="job.label"></span>
                         </span>
                         <span class="shrink-0 font-medium" :class="{ 'text-stone-400': job.status === 'pending', 'text-tan-600': job.status === 'running', 'text-green-600': job.status === 'done', 'text-red-600': job.status === 'error' }"
-                              x-text="job.status.charAt(0).toUpperCase() + job.status.slice(1) + (job.status === 'running' && job.bytes ? ' · ' + humanSize(job.bytes) : '')"></span>
+                              x-text="cancelled(job) ? 'Cancelled' : job.status.charAt(0).toUpperCase() + job.status.slice(1) + (job.status === 'running' && job.bytes ? ' · ' + humanSize(job.bytes) : '')"></span>
+                        <button type="button" x-show="running(job)" x-on:click="cancel(job)" class="shrink-0 text-stone-400 hover:text-red-600 underline">Cancel</button>
                     </div>
                     <div class="h-1.5 rounded-full bg-stone-100 overflow-hidden">
                         <div class="h-full bg-tan-400 transition-all" :style="'width:' + job.percent + '%'"></div>

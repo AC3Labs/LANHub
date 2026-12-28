@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
@@ -67,4 +68,21 @@ func prepareBin(bin string) error {
 		windows.SetFileAttributes(p, windows.FILE_ATTRIBUTE_HIDDEN)
 	}
 	return nil
+}
+
+// fileKey identifies a file that has more than one name. Windows doesn't
+// say so in a folder listing, and hard links are rare there.
+type fileKey struct{ dev, ino uint64 }
+
+func hardLink(os.FileInfo) (fileKey, bool) { return fileKey{}, false }
+
+// driveOf: folders mounted from other drives are links on Windows, and links
+// are never followed.
+func driveOf(string) uint64 { return 0 }
+
+// cloudOnly reports a placeholder whose contents aren't on this disk.
+func cloudOnly(info os.FileInfo) bool {
+	const offline, recallOnOpen, recallOnRead = 0x1000, 0x40000, 0x400000
+	d, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	return ok && d.FileAttributes&(offline|recallOnOpen|recallOnRead) != 0
 }

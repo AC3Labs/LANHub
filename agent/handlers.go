@@ -49,7 +49,7 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 		"arch":     runtime.GOARCH,
 		"version":  agentVersion,
 		// What this agent can do beyond the 1.1.0 API, so a hub can check.
-		"features": []string{"range", "fetch", "self-update", "trash", "zip", "index"},
+		"features": []string{"range", "fetch", "self-update", "trash", "zip", "index", "thumb", "scan"},
 		// Where a direct transfer from this machine may come from.
 		"addresses": localAddresses(),
 	})
