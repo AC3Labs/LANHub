@@ -438,9 +438,6 @@ if [ ! -f "$CONF_DIR/hub.env" ]; then
 # Optional LANHub settings, one KEY=value per line. Restart after a change:
 #   sudo systemctl restart lanhub
 #
-# Push a notification to ntfy.sh when a machine goes offline:
-# NTFY_TOPIC=lanhub-alerts-something-hard-to-guess
-#
 # Pin the address used in links inside emails (normally recorded at setup):
 # APP_URL=https://lanhub.example.com
 EOF

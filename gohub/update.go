@@ -614,10 +614,11 @@ func changelogBetween(text, from, to string) string {
 	return s
 }
 
-// notify emails every active admin, and pushes to ntfy when it's set up.
+// notify tells every active admin: in the hub, on their devices and by email.
 func (u *updater) notify(version string) {
 	u.app.setSetting("update_notified", version)
-	u.app.notify(fmt.Sprintf("LANHub %s is available (this hub runs %s). Update it from Settings → Updates.", version, hubVersion))
+	u.app.notifyAdmins(alert{Kind: "update", Title: "LANHub " + version + " is available",
+		Body: "This hub runs " + hubVersion + ". Update it from Settings → Updates.", URL: "/settings?tab=updates"})
 	if u.app.store.Setting("update_email") == "0" || !u.app.mailer.Configured() {
 		return
 	}

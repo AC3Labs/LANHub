@@ -1,0 +1,134 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="bg-paper border-b border-stone-200">
+    <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8"><h2 class="font-semibold text-xl text-stone-800">Notifications</h2></div>
+</div>
+<div class="py-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid gap-6 lg:grid-cols-2 items-start">
+        <div class="space-y-6">
+            <div class="p-4 sm:p-6 bg-paper shadow-soft border border-stone-200 rounded-lg" x-data="pushDevice()" x-init="start()">
+                <h3 class="text-lg font-medium text-stone-800">Phone and desktop alerts</h3>
+                <p class="mt-1 text-sm text-stone-500">Get alerts even when LANHub is closed. Turn this on in each browser or phone you want them on.</p>
+
+                <p x-show="state === 'insecure'" x-cloak class="mt-4 text-sm text-stone-700">Browsers only allow this over <b>https</b>. Open LANHub at its https address (a domain with a certificate, for example through your reverse proxy), then come back to this page.</p>
+                <p x-show="state === 'ios'" x-cloak class="mt-4 text-sm text-stone-700">On iPhone and iPad, first add LANHub to the Home Screen: tap <b>Share</b>, then <b>Add to Home Screen</b>. Open it from that icon and turn alerts on here (iOS 16.4 or later).</p>
+                <p x-show="state === 'unsupported'" x-cloak class="mt-4 text-sm text-stone-700">This browser can't receive push alerts. The bell at the top still works.</p>
+                <p x-show="state === 'denied'" x-cloak class="mt-4 text-sm text-stone-700">Notifications are blocked for this site. Allow them in the browser's site settings, then reload.</p>
+
+                <div class="mt-4 flex flex-wrap items-center gap-3">
+                    <button type="button" x-show="state === 'off'" x-cloak @click="enable()" :disabled="busy" class="px-4 py-2 rounded-md bg-tan-500 hover:bg-tan-600 text-black text-xs font-semibold uppercase tracking-widest disabled:opacity-50">Turn on for this device</button>
+                    <span x-show="state === 'on'" x-cloak class="text-sm font-medium text-green-600">On for this device</span>
+                    <button type="button" x-show="state === 'on'" x-cloak @click="disable()" :disabled="busy" class="text-sm underline text-stone-500 hover:text-stone-800">Turn off</button>
+                    {{if $d.Devices}}<button type="button" @click="test()" :disabled="busy" class="px-4 py-2 rounded-md border border-stone-300 bg-white text-black text-xs font-semibold uppercase tracking-widest hover:bg-gray-100 disabled:opacity-50">Send a test</button>{{end}}
+                </div>
+                <p x-show="message" x-cloak x-text="message" class="mt-3 text-sm" :class="failed ? 'text-red-600' : 'text-green-600'"></p>
+
+                {{if $d.Devices}}
+                <ul class="mt-5 divide-y divide-stone-100 border-t border-stone-100">
+                    {{range $d.Devices}}
+                    <li class="py-2 flex items-center justify-between gap-3 text-sm">
+                        <span class="text-stone-700">{{.Device}} <span class="text-stone-400">· added {{ago .Created}}</span>
+                            {{if .LastError}}<span class="block text-xs text-red-600">Last alert didn't arrive: {{.LastError}}</span>{{end}}</span>
+                        <button type="button" @click="remove({{.ID}})" class="shrink-0 text-xs underline text-stone-500 hover:text-red-600">Remove</button>
+                    </li>
+                    {{end}}
+                </ul>
+                {{end}}
+            </div>
+
+            <div class="p-4 sm:p-6 bg-paper shadow-soft border border-stone-200 rounded-lg" x-data="monitaConnect()">
+                <h3 class="text-lg font-medium text-stone-800">Monita <span class="text-xs font-normal text-stone-500">(Recommended)</span> <a href="https://github.com/gigabytegrove/monita" target="_blank" rel="noopener" class="ms-1 text-xs font-normal underline text-stone-500 hover:text-stone-800">GitHub</a></h3>
+                <p class="mt-1 text-sm text-stone-500">Send your alerts to your own <a href="https://github.com/gigabytegrove/monita" target="_blank" rel="noopener" class="underline">Monita</a> server, by Gigabyte Grove, as well.</p>
+                {{with $d.Monita}}
+                <p class="mt-4 text-sm text-stone-700"><span class="font-medium text-green-600">Connected</span> to <a href="{{.URL}}" target="_blank" rel="noopener" class="underline break-all">{{.URL}}</a>{{if .Channel}}, channel “{{.Channel}}”{{end}}.</p>
+                {{if .LastError}}<p class="mt-1 text-xs text-red-600">Last alert didn't arrive: {{.LastError}}</p>{{end}}
+                <div class="mt-3 flex flex-wrap items-center gap-3">
+                    <button type="button" @click="test()" :disabled="busy" class="px-4 py-2 rounded-md border border-stone-300 bg-white text-black text-xs font-semibold uppercase tracking-widest hover:bg-gray-100 disabled:opacity-50">Send a test</button>
+                    <button type="button" @click="disconnect()" class="text-sm underline text-stone-500 hover:text-red-600">Disconnect</button>
+                </div>
+                {{else}}
+                <button type="button" x-show="!open" @click="open = true" class="mt-4 px-4 py-2 rounded-md bg-tan-500 hover:bg-tan-600 text-black text-xs font-semibold uppercase tracking-widest">Connect Monita</button>
+                <form x-show="open" x-cloak @submit.prevent="connect()" class="mt-4 space-y-3">
+                    <label class="block text-sm text-stone-700">Monita address
+                        <input type="url" x-model="form.url" required placeholder="https://monita.example.com" class="mt-1 block w-full rounded-md border-stone-300 text-stone-800 shadow-sm focus:border-tan-400 focus:ring-tan-400"></label>
+                    <p x-show="form.url.toLowerCase().startsWith('http://')" class="text-xs text-red-600">Over http, what you enter here crosses the network unencrypted. Use https if Monita has it.</p>
+                    <div x-show="!useToken" class="space-y-3">
+                        <label class="block text-sm text-stone-700">Monita username
+                            <input type="text" x-model="form.username" autocomplete="off" class="mt-1 block w-full rounded-md border-stone-300 text-stone-800 shadow-sm focus:border-tan-400 focus:ring-tan-400"></label>
+                        <label class="block text-sm text-stone-700">Monita password
+                            <input type="password" x-model="form.password" autocomplete="new-password" class="mt-1 block w-full rounded-md border-stone-300 text-stone-800 shadow-sm focus:border-tan-400 focus:ring-tan-400"></label>
+                        <label x-show="needCode" class="block text-sm text-stone-700">Authenticator code
+                            <input type="text" x-model="form.code" inputmode="numeric" autocomplete="off" class="mt-1 block w-full rounded-md border-stone-300 text-stone-800 shadow-sm focus:border-tan-400 focus:ring-tan-400"></label>
+                        <p class="text-xs text-stone-500">Used once to create a LANHub channel. LANHub doesn't keep your password.</p>
+                    </div>
+                    <label x-show="useToken" class="block text-sm text-stone-700">Channel token
+                        <input type="password" x-model="form.token" autocomplete="off" class="mt-1 block w-full rounded-md border-stone-300 text-stone-800 shadow-sm focus:border-tan-400 focus:ring-tan-400"></label>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button :disabled="busy" class="px-4 py-2 rounded-md bg-tan-500 hover:bg-tan-600 text-black text-xs font-semibold uppercase tracking-widest disabled:opacity-50">Connect</button>
+                        <button type="button" @click="useToken = !useToken" class="text-sm underline text-stone-500 hover:text-stone-800" x-text="useToken ? 'Sign in instead' : 'Use a channel token instead'"></button>
+                        <button type="button" @click="open = false" class="text-sm underline text-stone-500 hover:text-stone-800">Cancel</button>
+                    </div>
+                </form>
+                {{end}}
+                <p x-show="message" x-cloak x-text="message" class="mt-3 text-sm" :class="failed ? 'text-red-600' : 'text-green-600'"></p>
+            </div>
+
+            <div class="p-4 sm:p-6 bg-paper shadow-soft border border-stone-200 rounded-lg" x-data="ntfyConnect()">
+                <h3 class="text-lg font-medium text-stone-800">ntfy</h3>
+                <p class="mt-1 text-sm text-stone-500">Optionally send your alerts to an <a href="https://ntfy.sh" target="_blank" rel="noopener" class="underline">ntfy</a> topic too, on ntfy.sh or your own server.</p>
+                {{with $d.Ntfy}}
+                <p class="mt-4 text-sm text-stone-700"><span class="font-medium text-green-600">Connected</span> to topic <b class="break-all">{{.Topic}}</b> on <span class="break-all">{{.URL}}</span>.</p>
+                {{if .LastError}}<p class="mt-1 text-xs text-red-600">Last alert didn't arrive: {{.LastError}}</p>{{end}}
+                <div class="mt-3 flex flex-wrap items-center gap-3">
+                    <button type="button" @click="test()" :disabled="busy" class="px-4 py-2 rounded-md border border-stone-300 bg-white text-black text-xs font-semibold uppercase tracking-widest hover:bg-gray-100 disabled:opacity-50">Send a test</button>
+                    <button type="button" @click="disconnect()" class="text-sm underline text-stone-500 hover:text-red-600">Disconnect</button>
+                </div>
+                {{else}}
+                <button type="button" x-show="!open" @click="open = true" class="mt-4 px-4 py-2 rounded-md bg-tan-500 hover:bg-tan-600 text-black text-xs font-semibold uppercase tracking-widest">Connect ntfy</button>
+                <form x-show="open" x-cloak @submit.prevent="connect()" class="mt-4 space-y-3">
+                    <label class="block text-sm text-stone-700">Server
+                        <input type="url" x-model="form.url" required class="mt-1 block w-full rounded-md border-stone-300 text-stone-800 shadow-sm focus:border-tan-400 focus:ring-tan-400"></label>
+                    <label class="block text-sm text-stone-700">Topic
+                        <input type="text" x-model="form.topic" required maxlength="64" pattern="[\-_A-Za-z0-9]+" autocomplete="off" class="mt-1 block w-full rounded-md border-stone-300 text-stone-800 shadow-sm focus:border-tan-400 focus:ring-tan-400"></label>
+                    <p class="text-xs text-stone-500">On a public server anyone who knows the topic can read your alerts, so use one that can't be guessed. <button type="button" @click="randomTopic()" class="underline hover:text-stone-800">Make one</button></p>
+                    <label class="block text-sm text-stone-700">Access token (only if your topic needs one)
+                        <input type="password" x-model="form.token" autocomplete="off" class="mt-1 block w-full rounded-md border-stone-300 text-stone-800 shadow-sm focus:border-tan-400 focus:ring-tan-400"></label>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button :disabled="busy" class="px-4 py-2 rounded-md bg-tan-500 hover:bg-tan-600 text-black text-xs font-semibold uppercase tracking-widest disabled:opacity-50">Connect</button>
+                        <button type="button" @click="open = false" class="text-sm underline text-stone-500 hover:text-stone-800">Cancel</button>
+                    </div>
+                </form>
+                {{end}}
+                <p x-show="message" x-cloak x-text="message" class="mt-3 text-sm" :class="failed ? 'text-red-600' : 'text-green-600'"></p>
+            </div>
+
+            <form method="post" action="/notifications" class="p-4 sm:p-6 bg-paper shadow-soft border border-stone-200 rounded-lg">
+                <input type="hidden" name="_token" value="{{.CSRF}}">
+                <h3 class="text-lg font-medium text-stone-800">What to send me</h3>
+                <p class="mt-1 text-sm text-stone-500">Applies to your devices, Monita, ntfy and email. Everything still shows under the bell, and only for computers you have access to.</p>
+                <div class="mt-4 space-y-2">
+                    {{range $d.Kinds}}
+                    <label class="flex items-center gap-2 text-sm text-stone-700"><input type="checkbox" name="kind" value="{{.Key}}" {{if not (index $d.Muted .Key)}}checked{{end}} class="rounded border-stone-300 text-tan-500 focus:ring-tan-400">{{.Label}}</label>
+                    {{end}}
+                </div>
+                <label class="mt-4 pt-4 border-t border-stone-100 flex items-center gap-2 text-sm text-stone-700"><input type="checkbox" name="email" value="1" {{if $d.Email}}checked{{end}} class="rounded border-stone-300 text-tan-500 focus:ring-tan-400">Also email them to {{.User.Email}}</label>
+                {{if not $d.CanMail}}<p class="mt-1 text-xs text-stone-500">Email isn't set up on this hub yet{{if .User.IsAdmin}} (<a href="/settings?tab=email" class="underline">set it up</a>){{end}}.</p>{{end}}
+                <button class="mt-4 px-4 py-2 rounded-md bg-tan-500 hover:bg-tan-600 text-black text-xs font-semibold uppercase tracking-widest">Save</button>
+            </form>
+        </div>
+
+        <div class="bg-paper shadow-soft border border-stone-200 rounded-lg divide-y divide-stone-100">
+            <h3 class="px-4 sm:px-6 py-4 text-lg font-medium text-stone-800">Last 30 days</h3>
+            {{range $d.Items}}
+            <a href="{{.URL}}" class="block px-4 sm:px-6 py-3 hover:bg-stone-100 {{if not .Read}}bg-tan-50{{end}}">
+                <span class="block text-sm text-stone-800 {{if not .Read}}font-semibold{{end}}">{{.Title}}</span>
+                {{if .Body}}<span class="block text-xs text-stone-500 break-words">{{.Body}}</span>{{end}}
+                <span class="block text-xs text-stone-400">{{.Ago}}</span>
+            </a>
+            {{else}}
+            <p class="px-4 sm:px-6 py-8 text-sm text-center text-stone-500">Nothing yet. Alerts about your computers will show up here.</p>
+            {{end}}
+        </div>
+    </div>
+</div>
+{{end}}

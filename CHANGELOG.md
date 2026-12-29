@@ -3,6 +3,24 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.19.0.0] - 2026-12-29
+
+### Added
+- **Built-in notifications.** A bell in the top bar with 30 days of history, and push alerts to phones and
+  desktop browsers, even with LANHub closed. No other app or account needed. Turn it on per device under
+  Notifications; push needs LANHub to be opened over https (on iPhone and iPad, add it to the Home Screen first).
+- Choose what you're told about: computers going offline or coming back, low disk space, sync rules failing or
+  conflicting, your transfers failing or finishing after a long run, and new LANHub versions. Optional email copies.
+- **Connect Monita:** a button on the Notifications page sends your alerts to your own
+  [Monita](https://github.com/gigabytegrove/monita) server too. Sign in once (your password isn't kept) or paste a
+  channel token.
+- **ntfy is now optional and per person:** connect your own topic on ntfy.sh or your own server, with an access
+  token if it needs one.
+- Alerts follow machine access: people only hear about computers they can see.
+
+### Changed
+- The hub-wide `NTFY_TOPIC` setting is no longer used. If you had it, connect the same topic under Notifications.
+
 ## [0.18.0.1] - 2026-12-28
 
 ### Fixed

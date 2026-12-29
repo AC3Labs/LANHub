@@ -37,6 +37,11 @@ type App struct {
 	upd   *updater
 
 	agentBuilds *agentBundle // agent builds to install and push; nil if built without
+
+	push       *http.Client   // to the browsers' push services
+	selfHosted *http.Client   // to people's Monita and ntfy servers
+	vapidMu    sync.Mutex     // one signing key, made once
+	sending    sync.WaitGroup // alerts still being pushed or emailed
 }
 
 type netSample struct {
@@ -50,6 +55,8 @@ func newApp(cfg Config, store *Store) (*App, error) {
 		plans: planCache{items: map[string]cachedPlan{}}}
 	app.mailer = &Mailer{store: store, appName: cfg.AppName}
 	app.agentBuilds = loadAgentBundle(agentBuildsFS)
+	app.push = newPushClient()
+	app.selfHosted = newSelfHostedClient()
 	app.upd = newUpdater(app)
 	app.relays = newRelayManager(app)
 	if err := app.loadTemplates(); err != nil {
@@ -61,22 +68,23 @@ func newApp(cfg Config, store *Store) (*App, error) {
 // ---- templates ----
 
 var pageFiles = map[string][]string{
-	"login":       {"guest.html", "login.html"},
-	"verify2fa":   {"guest.html", "verify2fa.html"},
-	"setpassword": {"guest.html", "setpassword.html"},
-	"dashboard":   {"layout.html", "dashboard.html"},
-	"explorer":    {"layout.html", "explorer.html"},
-	"activity":    {"layout.html", "activity.html"},
-	"agents":      {"layout.html", "agents.html"},
-	"agentlog":    {"layout.html", "agentlog.html"},
-	"syncrules":   {"layout.html", "syncrules.html"},
-	"users":       {"layout.html", "users.html"},
-	"profile":     {"layout.html", "profile.html"},
-	"settings":    {"layout.html", "settings.html"},
-	"setup":       {"guest.html", "setup.html"},
-	"forgot":      {"guest.html", "forgot.html"},
-	"reset":       {"guest.html", "reset.html"},
-	"error":       {"guest.html", "error.html"},
+	"login":         {"guest.html", "login.html"},
+	"verify2fa":     {"guest.html", "verify2fa.html"},
+	"setpassword":   {"guest.html", "setpassword.html"},
+	"dashboard":     {"layout.html", "dashboard.html"},
+	"explorer":      {"layout.html", "explorer.html"},
+	"activity":      {"layout.html", "activity.html"},
+	"agents":        {"layout.html", "agents.html"},
+	"agentlog":      {"layout.html", "agentlog.html"},
+	"syncrules":     {"layout.html", "syncrules.html"},
+	"users":         {"layout.html", "users.html"},
+	"profile":       {"layout.html", "profile.html"},
+	"settings":      {"layout.html", "settings.html"},
+	"notifications": {"layout.html", "notifications.html"},
+	"setup":         {"guest.html", "setup.html"},
+	"forgot":        {"guest.html", "forgot.html"},
+	"reset":         {"guest.html", "reset.html"},
+	"error":         {"guest.html", "error.html"},
 }
 
 func (app *App) loadTemplates() error {
@@ -172,6 +180,15 @@ func (app *App) routes() http.Handler {
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, static, "favicon.ico")
 	})
+	// The service worker is served from the root so it covers every page.
+	mux.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, static, "sw.js")
+	})
+	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/manifest+json")
+		http.ServeFileFS(w, r, static, "manifest.webmanifest")
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	// Agent installs: public, like the repo they come from.
 	mux.HandleFunc("GET /agent/install.sh", app.agentInstallScript)
@@ -192,6 +209,7 @@ func (app *App) routes() http.Handler {
 	mux.Handle("POST /set-password/{token}", guest(app.doSetPassword))
 	mux.Handle("POST /logout", auth(app.doLogout))
 
+	app.notifyRoutes(mux, auth)
 	mux.Handle("GET /dashboard", auth(app.dashboard))
 	mux.Handle("GET /machines", auth(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/dashboard", http.StatusFound) }))
 	mux.Handle("GET /api/dashboard/status", auth(app.apiDashboardStatus))

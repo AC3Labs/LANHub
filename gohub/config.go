@@ -15,7 +15,6 @@ type Config struct {
 	DBPath    string
 	Listen    string
 	Scheduler bool   // health/disk checks and sync rules; off by default
-	NtfyTopic string // empty = no push alerts
 	AppURL    string // used in invitation links when set
 	Version   string
 	DirectOff bool // LANHUB_DIRECT_TRANSFERS=false: always relay through the hub
@@ -50,7 +49,7 @@ func (c *Config) fillSecrets() error {
 	return nil
 }
 
-// loadConfig reads the same hub.env the PHP hub uses (APP_KEY, NTFY_TOPIC,
+// loadConfig reads the same hub.env the PHP hub uses (APP_KEY,
 // APP_URL), then lets LANHUB_* environment variables override.
 func loadConfig() Config {
 	env := map[string]string{}
@@ -79,7 +78,6 @@ func loadConfig() Config {
 		DBPath:    get("LANHUB_DB", "/data/database.sqlite"),
 		Listen:    listen,
 		Scheduler: sched,
-		NtfyTopic: get("NTFY_TOPIC", ""),
 		AppURL:    strings.TrimRight(get("APP_URL", ""), "/"),
 		Version:   hubVersion,
 		DirectOff: !direct,

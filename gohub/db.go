@@ -48,6 +48,15 @@ func openStore(path string, enc *Encrypter) (*Store, error) {
 	if err == nil {
 		_, err = db.Exec(certPinTable)
 	}
+	if err == nil {
+		_, err = db.Exec(notifySchema)
+	}
+	if err == nil {
+		_, err = db.Exec(monitaSchema)
+	}
+	if err == nil {
+		_, err = db.Exec(ntfySchema)
+	}
 	if err != nil {
 		return nil, err
 	}

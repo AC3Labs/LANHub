@@ -50,7 +50,11 @@ computer a file is on.
 
 - Invite-only accounts with per-machine read-only or full access, and
   two-factor login (authenticator app or emailed code).
-- Disk-space and online/offline alerts through ntfy.sh.
+- Built-in notifications: a bell in the hub and push alerts to phones and
+  desktops (over https), for offline computers, low disk space, sync rules and
+  transfers. No extra app or service account; optional email copies.
+- Connect your own [Monita](https://github.com/gigabytegrove/monita) server
+  (by Gigabyte Grove) or an ntfy topic to receive the same alerts there.
 - Activity log, per-machine agent health and throughput, and dark mode.
 - Optional HTTPS between the hub and each agent.
 
@@ -134,7 +138,7 @@ up first. **Removing:** run it with `--uninstall` on the end
   ffmpeg) as a separate `lanhub-media` user that can't see the hub's data.
   Both run with systemd's sandboxing turned on.
 - **Data:** `/var/lib/lanhub` (database, encryption key). Back this up.
-- **Optional settings:** `/etc/lanhub/hub.env` (`NTFY_TOPIC`, `APP_URL`, …),
+- **Optional settings:** `/etc/lanhub/hub.env` (`APP_URL`, …),
   then `sudo systemctl restart lanhub`.
 - **Logs:** `journalctl -u lanhub -f`
 - **Admin commands:** `sudo lanhub reset-authenticator EMAIL`,

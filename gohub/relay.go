@@ -124,11 +124,15 @@ type relayJob struct {
 func (rm *RelayManager) run(ctx context.Context, id int64, src *Machine, srcPath string, dst *Machine, dstPath, kind string, isDir bool) (err error) {
 	db := rm.app.store.db
 	j := &relayJob{rm: rm, id: id, src: src, dst: dst, ctx: ctx}
+	var stopped bool
+	// Deferred first, so it runs after the final status is written.
+	defer func() { rm.app.notifyTransfer(id, stopped) }()
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("internal error: %v", p)
 		}
 		cancelled := ctx.Err() != nil
+		stopped = cancelled
 		rm.Cancel(id) // releases the context
 		rm.mu.Lock()
 		delete(rm.cancels, id)

@@ -18,7 +18,10 @@
     <script src="/static/lanhub.js?v={{.Version}}"></script>
     <script src="/static/tools.js?v={{.Version}}"></script>
     <script src="/static/explorer.js?v={{.Version}}"></script>
+    <script src="/static/notify.js?v={{.Version}}"></script>
     <script defer src="/static/alpine.min.js"></script>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/static/icon-192.png">
     <style>[x-cloak]{display:none !important}</style>
 {{end}}
 
@@ -62,6 +65,30 @@
                 </button>
                 <span class="text-xs font-medium transition-colors" :class="dark ? 'text-stone-800' : 'text-stone-400'">Dark Mode</span>
             </div>
+            <div class="flex items-center relative" x-data="notifyBell()" x-init="start()">
+                <button type="button" @click="toggle()" :aria-label="unread ? 'Notifications, ' + unread + ' unread' : 'Notifications'"
+                        class="relative p-2 rounded-md text-stone-500 hover:text-stone-800 hover:bg-stone-100 focus:outline-none focus:ring-2 focus:ring-tan-400">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 00-4-5.7V5a2 2 0 10-4 0v.3A6 6 0 006 11v3.2c0 .5-.2 1-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+                    <span x-show="unread > 0" x-cloak x-text="unread > 99 ? '99+' : unread" class="absolute -top-0.5 -right-0.5 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-tan-500 text-black text-[10px] font-bold leading-[1.1rem] text-center"></span>
+                </button>
+                <div x-show="open" x-cloak @click.outside="open = false" class="fixed inset-x-3 top-16 z-50 sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-96 rounded-md shadow-lg bg-paper ring-1 ring-stone-200">
+                    <div class="flex items-center justify-between px-4 py-2 border-b border-stone-100">
+                        <span class="text-sm font-semibold text-stone-800">Notifications</span>
+                        <button type="button" x-show="unread > 0" @click="readAll()" class="text-xs underline text-stone-500 hover:text-stone-800">Mark all read</button>
+                    </div>
+                    <div class="max-h-96 overflow-y-auto divide-y divide-stone-100">
+                        <p x-show="items.length === 0" class="px-4 py-6 text-sm text-center text-stone-500">Nothing yet.</p>
+                        <template x-for="n in items" :key="n.id">
+                            <button type="button" @click="openItem(n)" class="block w-full text-start px-4 py-2.5 hover:bg-stone-100" :class="n.read ? '' : 'bg-tan-50'">
+                                <span class="block text-sm text-stone-800" :class="n.read ? '' : 'font-semibold'" x-text="n.title"></span>
+                                <span class="block text-xs text-stone-500 break-words" x-show="n.body" x-text="n.body"></span>
+                                <span class="block text-xs text-stone-400" x-text="n.ago"></span>
+                            </button>
+                        </template>
+                    </div>
+                    <a href="/notifications" class="block px-4 py-2 text-center text-sm text-stone-700 border-t border-stone-100 hover:bg-stone-100">All notifications and settings</a>
+                </div>
+            </div>
             <div class="hidden sm:flex sm:items-center sm:ms-2 gap-2 relative">
                 <button @click="menu = !menu" class="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-stone-500 bg-paper hover:text-stone-700 focus:outline-none transition ease-in-out duration-150">
                     <div>{{.User.Name}}</div>
@@ -89,6 +116,7 @@
             <a href="/activity" class="block px-3 py-2 text-base text-stone-600">Activity</a>
             <a href="/agents" class="block px-3 py-2 text-base text-stone-600">Agents</a>
             <a href="/sync-rules" class="block px-3 py-2 text-base text-stone-600">Sync Rules</a>
+            <a href="/notifications" class="block px-3 py-2 text-base text-stone-600">Notifications</a>
             {{if .User.IsAdmin}}<a href="/users" class="block px-3 py-2 text-base text-stone-600">Users</a>{{end}}
         </div>
         <div class="pt-4 pb-3 border-t border-stone-200 px-4">

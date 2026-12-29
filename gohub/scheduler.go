@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -40,21 +39,6 @@ func every(ctx context.Context, d time.Duration, fn func(context.Context)) {
 	}
 }
 
-func (app *App) notify(msg string) {
-	if app.cfg.NtfyTopic == "" {
-		return
-	}
-	req, _ := http.NewRequest(http.MethodPost, "https://ntfy.sh/"+app.cfg.NtfyTopic, strings.NewReader(msg))
-	req.Header.Set("Title", "LANHub")
-	req.Header.Set("Content-Type", "text/plain")
-	c := &http.Client{Timeout: 5 * time.Second}
-	if resp, err := c.Do(req); err != nil {
-		log.Printf("ntfy.sh notification failed: %v", err)
-	} else {
-		resp.Body.Close()
-	}
-}
-
 // checkHealth: online/offline status for every machine, alerting only on a
 // change (CheckMachineHealth).
 func (app *App) checkHealth(ctx context.Context) {
@@ -68,10 +52,13 @@ func (app *App) checkHealth(ctx context.Context) {
 		app.store.SetMachineStatus(m.ID, err == nil)
 		switch {
 		case err == nil && !wasOnline:
-			app.notify(m.Name + " is back online.")
+			// A machine seen for the first time hasn't "come back".
+			if m.Status == "offline" {
+				app.notifyMachine(m.ID, alert{Kind: "online", Title: m.Name + " is back online", URL: "/dashboard"})
+			}
 		case err != nil && wasOnline:
 			log.Printf("machine %s went offline: %v", m.Name, err)
-			app.notify(m.Name + " just went offline: " + err.Error())
+			app.notifyMachine(m.ID, alert{Kind: "offline", Title: m.Name + " went offline", Body: err.Error(), URL: "/dashboard"})
 		}
 	})
 }
@@ -104,7 +91,7 @@ func (app *App) checkDiskSpace(ctx context.Context) {
 		if pct < lowSpacePercent {
 			if m.LowSpaceAt == nil {
 				app.store.db.Exec(`UPDATE machines SET low_space_alerted_at = ? WHERE id = ?`, nowDB(), m.ID)
-				app.notify(fmt.Sprintf("%s is low on disk space: %.1f%% free.", m.Name, pct))
+				app.notifyMachine(m.ID, alert{Kind: "disk", Title: m.Name + " is low on disk space", Body: fmt.Sprintf("%.1f%% free.", pct), URL: "/dashboard"})
 			}
 		} else if m.LowSpaceAt != nil {
 			app.store.db.Exec(`UPDATE machines SET low_space_alerted_at = NULL WHERE id = ?`, m.ID)
@@ -112,6 +99,7 @@ func (app *App) checkDiskSpace(ctx context.Context) {
 	})
 	app.store.db.Exec(`DELETE FROM disk_readings WHERE recorded_at < ?`, time.Now().UTC().Add(-30*24*time.Hour).Format(dbTime))
 	app.pruneSessions()
+	app.pruneNotifications()
 }
 
 // ---- sync rules (RunSyncRules) ----
@@ -158,7 +146,8 @@ func sameSize(a, b *int64) bool {
 }
 
 func (app *App) runSyncRules(ctx context.Context) {
-	rows, err := app.store.db.Query(`SELECT id, source_machine_id, destination_machine_id, source_path, destination_path, direction, interval_minutes, last_run_at
+	rows, err := app.store.db.Query(`SELECT id, source_machine_id, destination_machine_id, source_path, destination_path, direction, interval_minutes, last_run_at,
+		name, coalesce(last_error, ''), has_conflict
 		FROM sync_rules WHERE enabled = 1`)
 	if err != nil {
 		return
@@ -169,12 +158,14 @@ func (app *App) runSyncRules(ctx context.Context) {
 		direction          string
 		interval           int
 		lastRun            *time.Time
+		name, lastError    string
+		hadConflict        bool
 	}
 	var rules []rule
 	for rows.Next() {
 		var r rule
 		var last nullStr
-		if rows.Scan(&r.id, &r.src, &r.dst, &r.srcPath, &r.dstPath, &r.direction, &r.interval, &last) == nil {
+		if rows.Scan(&r.id, &r.src, &r.dst, &r.srcPath, &r.dstPath, &r.direction, &r.interval, &last, &r.name, &r.lastError, &r.hadConflict) == nil {
 			r.lastRun = parseDBTime(last.NullString)
 			rules = append(rules, r)
 		}
@@ -187,10 +178,17 @@ func (app *App) runSyncRules(ctx context.Context) {
 		conflict, err := app.runRule(ctx, r.src, r.dst, r.srcPath, r.dstPath, r.direction)
 		if err != nil {
 			log.Printf("sync rule #%d failed: %v", r.id, err)
+			if r.lastError == "" {
+				app.notifyMachine(r.dst, alert{Kind: "sync", Title: "Sync rule failed: " + r.name, Body: err.Error(), URL: "/sync-rules"})
+			}
 			app.store.db.Exec(`UPDATE sync_rules SET last_run_at = ?, last_error = ?, updated_at = ? WHERE id = ?`, nowDB(), err.Error(), nowDB(), r.id)
 			continue
 		}
 		app.store.db.Exec(`UPDATE sync_rules SET last_run_at = ?, has_conflict = ?, last_error = NULL, updated_at = ? WHERE id = ?`, nowDB(), conflict, nowDB(), r.id)
+		if conflict && !r.hadConflict {
+			app.notifyMachine(r.dst, alert{Kind: "sync", Title: "Sync conflict: " + r.name,
+				Body: "A file changed on the destination during the run, so it was left alone.", URL: "/sync-rules"})
+		}
 	}
 }
 
