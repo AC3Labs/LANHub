@@ -3,6 +3,12 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.18.0.1] - 2026-12-28
+
+### Fixed
+- PDF preview showed a "blocked" page in Edge and Chrome: the preview frame's sandbox stopped the browser's
+  PDF viewer. PDFs now open; other files keep the sandboxed frame, so HTML and SVG still can't run scripts.
+
 ## [0.18.0.0] - 2026-12-28
 
 ### Added

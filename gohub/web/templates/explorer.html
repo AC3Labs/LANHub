@@ -60,7 +60,7 @@
                 </div>
             </template>
             <template x-if="previewKind === 'frame'">
-                <iframe :src="previewUrl" class="flex-1 w-full bg-white" sandbox=""></iframe>
+                <iframe :sandbox="/\.pdf$/i.test(previewName) ? null : ''" :src="previewUrl" class="flex-1 w-full bg-white"></iframe>
             </template>
         </div>
     </div>
