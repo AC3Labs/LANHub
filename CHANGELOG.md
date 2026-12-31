@@ -3,12 +3,19 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
-## [0.20.1.0] - 2026-12-31
+## [1.20.2.0] - 2026-12-31
+
+- **Security:** LANHub Media now ships on Alpine 3.24 with its updates applied and ffmpeg 8.1, fixing most of the
+  published flaws in the video-preview image. Update both containers.
+- Rebuilt the agent programs kept in `agent/dist` with Go 1.27.5, and updated the old PHP hub's packages.
+- **Version numbers:** every version since the Go rewrite now starts with 1 (0.20.1.0 is 1.20.1.0).
+
+## [1.20.1.0] - 2026-12-31
 
 - **Security:** built with Go 1.27.5, which fixes published flaws in Go's standard library that the hub and agent
   used. Nothing else changes. Update the hub, then the agents from the Agents page. Agent 1.7.1.
 
-## 0.20.0.0 — 2026-12-30
+## 1.20.0.0 — 2026-12-30
 
 - **Add a computer without typing anything (Windows 10 and 11).** Download the
   installer from LANHub on that computer, double-click it and click Yes; it
@@ -18,7 +25,7 @@ All notable changes to LANHub are recorded here. Versioned as
 - Removing a computer now uninstalls its agent (Windows, agent 1.7.0 or later,
   while the computer is on). Otherwise LANHub says the agent is still there.
 
-## [0.19.0.0] - 2026-12-29
+## [1.19.0.0] - 2026-12-29
 
 ### Added
 - **Built-in notifications.** A bell in the top bar with 30 days of history, and push alerts to phones and
@@ -36,13 +43,13 @@ All notable changes to LANHub are recorded here. Versioned as
 ### Changed
 - The hub-wide `NTFY_TOPIC` setting is no longer used. If you had it, connect the same topic under Notifications.
 
-## [0.18.0.1] - 2026-12-28
+## [1.18.0.1] - 2026-12-28
 
 ### Fixed
 - PDF preview showed a "blocked" page in Edge and Chrome: the preview frame's sandbox stopped the browser's
   PDF viewer. PDFs now open; other files keep the sandboxed frame, so HTML and SVG still can't run scripts.
 
-## [0.18.0.0] - 2026-12-28
+## [1.18.0.0] - 2026-12-28
 
 ### Added
 - **Disk usage:** see which folders and files fill a drive, and delete from there.
@@ -58,7 +65,7 @@ All notable changes to LANHub are recorded here. Versioned as
 ### Changed
 - Needs agent 1.6.0 for disk usage, duplicates and small thumbnails.
 
-## [0.17.0.0] - 2026-12-28
+## [1.17.0.0] - 2026-12-28
 
 ### Added
 - **Recycle bin and Undo.** Delete now moves items to a recycle bin on that machine; the notice has Undo
@@ -78,14 +85,14 @@ All notable changes to LANHub are recorded here. Versioned as
 - Needs agent 1.5.0 for the recycle bin, ZIP folders and the index. Older agents keep working; Delete asks
   before deleting permanently.
 
-## [0.16.0.0] - 2026-12-28
+## [1.16.0.0] - 2026-12-28
 
 ### Added
 - Agent 1.5.0: a recycle bin (`/api/trash`), ZIP files as folders (`/api/zip/...`) and a file-name index for
   "search everywhere". Deleted items are kept 30 days (`trash_days` in config.json); `search_index: false`
   turns the index off. **Agents need updating** for these.
 
-## [0.15.1.3] - 2026-12-26
+## [1.15.1.3] - 2026-12-26
 
 ### Security
 - Windows installers now lock `C:\LANHub-Agent` to SYSTEM and Administrators. Before, any signed-in user or
@@ -93,7 +100,7 @@ All notable changes to LANHub are recorded here. Versioned as
   install command again** (agent self-update doesn't change folder permissions).
 - The manual Windows installer limits its firewall rule to the local network, like the one-line installer.
 
-## [0.15.1.2] - 2026-12-10
+## [1.15.1.2] - 2026-12-10
 
 ### Fixed
 - Pressing Enter on the login-code page sent a new code instead of
@@ -104,7 +111,7 @@ All notable changes to LANHub are recorded here. Versioned as
   selects the whole code for copy and paste. Spaces, a dash and lowercase
   are still accepted if typed.
 
-## [0.15.1.1] - 2026-12-09
+## [1.15.1.1] - 2026-12-09
 
 ### Fixed
 - Emailed login codes often didn't work when copied or typed. They had
@@ -115,7 +122,7 @@ All notable changes to LANHub are recorded here. Versioned as
   `KM7Q4-XPR9B`. Spaces, the dash and lowercase are all accepted. Same for
   Docker and non-Docker installs.
 
-## [0.15.1.0] - 2026-12-08
+## [1.15.1.0] - 2026-12-08
 
 ### Changed
 - The installer now walks you through the install, like setting up
@@ -146,10 +153,10 @@ All notable changes to LANHub are recorded here. Versioned as
 - README: installing is now step by step for someone new to Linux, with the
   one-line install first and Docker second.
 
-## [0.15.0.1] - 2026-12-08
+## [1.15.0.1] - 2026-12-08
 
-Security fixes from a review of 0.15.0.0 before its release. They only
-affect installs without Docker; 0.15.0.0 was never published, so no
+Security fixes from a review of 1.15.0.0 before its release. They only
+affect installs without Docker; 1.15.0.0 was never published, so no
 existing install is affected.
 
 ### Security
@@ -183,7 +190,7 @@ existing install is affected.
 - Installing on a port below 1024 (such as 80) failed, because the hub had
   no permission to use it. It now gets that one permission, and only then.
 
-## [0.15.0.0] - 2026-12-08
+## [1.15.0.0] - 2026-12-08
 
 ### Added
 - Install the hub without Docker. On a Linux server with systemd (Ubuntu,
@@ -221,7 +228,7 @@ existing install is affected.
   after an update from Settings → Updates counted as a failed start of the
   new version, so three of them made the hub go back to the old one.
 
-## [0.14.1.1] - 2026-12-03
+## [1.14.1.1] - 2026-12-03
 
 ### Fixed
 - The published hub image now carries agents signed with LANHub's release key,
@@ -231,7 +238,7 @@ existing install is affected.
   of the key (a hash, not the key), so adding or changing the key re-signs them.
 - "Publish hub images" can be started by hand (Run workflow).
 
-## [0.14.1.0] - 2026-12-01
+## [1.14.1.0] - 2026-12-01
 
 Security fixes from the 2026-12-01 audit.
 
@@ -246,7 +253,7 @@ Security fixes from the 2026-12-01 audit.
   Tests: TestAgentCertificateIsPinned, TestSavingMachineWithTokenForgetsCertificate.
 - Agent 1.4.1 checks the token in constant time (it compared with `!=`).
 
-## [0.14.0.0] - 2026-10-21
+## [1.14.0.0] - 2026-10-21
 
 ### Added
 - Agent updates from the Agents page. Each hub carries the agents that
@@ -272,7 +279,7 @@ Security fixes from the 2026-12-01 audit.
 - Agents older than 1.4.0 need the install command once more; after that
   they update from the hub.
 
-## [0.13.0.0] - 2026-10-19
+## [1.13.0.0] - 2026-10-19
 
 ### Added
 - Direct transfers: copying or moving between two machines now goes
@@ -293,7 +300,7 @@ Security fixes from the 2026-12-01 audit.
   "Checking…" badge on each card until its agent answers. Before, the page
   waited for every agent (up to 3 s for one that was asleep).
 
-## [0.12.0.0] - 2026-10-19
+## [1.12.0.0] - 2026-10-19
 
 ### Added
 - Updates from the web page. Settings has two tabs now: Email (the mail
@@ -317,7 +324,7 @@ Security fixes from the 2026-12-01 audit.
 - Logging in now returns you to the page you were trying to open (like
   the link in an update email) instead of always going to the dashboard.
 
-## [0.11.0.1] - 2026-10-19
+## [1.11.0.1] - 2026-10-19
 
 ### Changed
 - The hub and LANHub Media are published as ready-made images,
@@ -333,7 +340,7 @@ Security fixes from the 2026-12-01 audit.
 - The ntfy "update pushed" reminder looked at the old hub's folder, and
   missed pushes of more than one commit.
 
-## [0.11.0.0] - 2026-10-18
+## [1.11.0.0] - 2026-10-18
 
 ### Added
 - A brand-new install of the Go hub works from nothing: on first start it
@@ -352,14 +359,14 @@ Security fixes from the 2026-12-01 audit.
   then failed with "Access is denied"; it now stops at once and says how
   to run it as Administrator.
 
-## [0.10.0.1] - 2026-10-18
+## [1.10.0.1] - 2026-10-18
 
 ### Changed
 - Dashboard: machine rows line up in fixed columns, whatever the machine
   name's length, with the most room given to the computer name. Long names
   show in full on hover.
 
-## [0.10.0.0] - 2026-10-18
+## [1.10.0.0] - 2026-10-18
 
 ### Changed
 - LANHub's hub is now a single Go program instead of the PHP (Laravel)

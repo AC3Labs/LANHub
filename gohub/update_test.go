@@ -27,8 +27,8 @@ func TestCompareVersions(t *testing.T) {
 		a, b string
 		want int
 	}{
-		{"0.12.0.0", "0.11.0.1", 1}, {"0.11.0.1", "0.12.0.0", -1}, {"0.12.0.0", "0.12.0.0", 0},
-		{"0.12", "0.12.0.0", 0}, {"0.10.0.0", "0.9.3.0", 1}, {"v1.0", "0.99", 1}, {"dev", "0.0.0.1", -1},
+		{"1.12.0.0", "1.11.0.1", 1}, {"1.11.0.1", "1.12.0.0", -1}, {"1.12.0.0", "1.12.0.0", 0},
+		{"1.12", "1.12.0.0", 0}, {"1.10.0.0", "0.9.3.0", 1}, {"v1.0", "0.99", 1}, {"dev", "0.0.0.1", -1},
 	} {
 		if got := compareVersions(c.a, c.b); got != c.want {
 			t.Errorf("compareVersions(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
@@ -47,8 +47,8 @@ func TestVersionFileMatchesTheHub(t *testing.T) {
 }
 
 func TestChangelogBetweenPicksTheNewSections(t *testing.T) {
-	text := "# Changelog\n\n## [0.13.0.0] - x\nthirteen\n\n## [0.12.1.0] - x\ntwelve-one\n\n## [0.12.0.0] - x\ntwelve\n"
-	got := changelogBetween(text, "0.12.0.0", "0.12.1.0")
+	text := "# Changelog\n\n## [1.13.0.0] - x\nthirteen\n\n## [1.12.1.0] - x\ntwelve-one\n\n## [1.12.0.0] - x\ntwelve\n"
+	got := changelogBetween(text, "1.12.0.0", "1.12.1.0")
 	if !strings.Contains(got, "twelve-one") || strings.Contains(got, "thirteen") || strings.Contains(got, "\ntwelve\n") {
 		t.Fatalf("got %q", got)
 	}
@@ -157,16 +157,16 @@ func (r *fakeRegistry) ref() string {
 
 func TestRegistryClientReadsVersionAndExtractsTheProgram(t *testing.T) {
 	reg := newFakeRegistry(t)
-	reg.addImage("hub", "0.99.0.0",
+	reg.addImage("hub", "1.99.0.0",
 		layerWith(t, map[string]string{"etc/ssl/certs/ca-certificates.crt": "certs"}),
-		layerWith(t, map[string]string{"lanhub-hub": "#!/bin/sh\necho 0.99.0.0\n"}),
+		layerWith(t, map[string]string{"lanhub-hub": "#!/bin/sh\necho 1.99.0.0\n"}),
 		layerWith(t, map[string]string{"data/.keep": ""}))
 	c := newRegistryClient(reg.ref())
 	img, err := c.image(context.Background(), "hub")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if img.Version != "0.99.0.0" || img.Revision != "abc123" || len(img.Layers) != 3 {
+	if img.Version != "1.99.0.0" || img.Revision != "abc123" || len(img.Layers) != 3 {
 		t.Fatalf("image = %+v", img)
 	}
 	dst := filepath.Join(t.TempDir(), "hub")
@@ -200,8 +200,8 @@ func TestStagedHubStartupRules(t *testing.T) {
 		writeStaged(dir, &m)
 	}
 
-	stage(stagedManifest{Version: "0.13.0.0"})
-	if got := stagedHubToRun(dir, "0.12.0.0", false); got != bin {
+	stage(stagedManifest{Version: "1.13.0.0"})
+	if got := stagedHubToRun(dir, "1.12.0.0", false); got != bin {
 		t.Fatalf("newer staged hub not chosen: %q", got)
 	}
 	if m := readStaged(dir); m.Attempts != 1 {
@@ -209,7 +209,7 @@ func TestStagedHubStartupRules(t *testing.T) {
 	}
 	// An admin command runs the staged hub too, without using up a start.
 	for i := 0; i < stagedFailAfter+1; i++ {
-		if got := stagedHubToRun(dir, "0.12.0.0", true); got != bin {
+		if got := stagedHubToRun(dir, "1.12.0.0", true); got != bin {
 			t.Fatalf("an admin command didn't run the staged hub: %q", got)
 		}
 	}
@@ -217,23 +217,23 @@ func TestStagedHubStartupRules(t *testing.T) {
 		t.Fatalf("admin commands counted as start attempts: %+v", m)
 	}
 
-	stage(stagedManifest{Version: "0.13.0.0", Attempts: stagedFailAfter})
-	if got := stagedHubToRun(dir, "0.12.0.0", false); got != "" {
+	stage(stagedManifest{Version: "1.13.0.0", Attempts: stagedFailAfter})
+	if got := stagedHubToRun(dir, "1.12.0.0", false); got != "" {
 		t.Fatal("a hub that failed three starts was tried again")
 	}
-	if m := readStaged(dir); !m.Failed || !strings.Contains(m.FailedReason, "0.12.0.0") {
+	if m := readStaged(dir); !m.Failed || !strings.Contains(m.FailedReason, "1.12.0.0") {
 		t.Fatalf("not marked failed: %+v", m)
 	}
 
-	stage(stagedManifest{Version: "0.13.0.0"})
+	stage(stagedManifest{Version: "1.13.0.0"})
 	os.WriteFile(bin, []byte("corrupted"), 0o755)
-	if got := stagedHubToRun(dir, "0.12.0.0", false); got != "" || !readStaged(dir).Failed {
+	if got := stagedHubToRun(dir, "1.12.0.0", false); got != "" || !readStaged(dir).Failed {
 		t.Fatal("a staged hub that doesn't match its checksum was run")
 	}
 
 	os.WriteFile(bin, []byte("new hub"), 0o755)
-	stage(stagedManifest{Version: "0.12.0.0"})
-	if got := stagedHubToRun(dir, "0.12.0.0", false); got != "" {
+	stage(stagedManifest{Version: "1.12.0.0"})
+	if got := stagedHubToRun(dir, "1.12.0.0", false); got != "" {
 		t.Fatal("ran a staged hub that isn't newer than the image")
 	}
 	if _, err := os.Stat(dir); err == nil {
@@ -242,22 +242,22 @@ func TestStagedHubStartupRules(t *testing.T) {
 
 	os.MkdirAll(dir, 0o755)
 	os.WriteFile(bin, []byte("new hub"), 0o755)
-	stage(stagedManifest{Version: "0.13.0.0"})
+	stage(stagedManifest{Version: "1.13.0.0"})
 	t.Setenv("LANHUB_STAGED", "1")
-	if got := stagedHubToRun(dir, "0.13.0.0", false); got != "" {
+	if got := stagedHubToRun(dir, "1.13.0.0", false); got != "" {
 		t.Fatal("the staged hub tried to exec itself")
 	}
 }
 
 func TestUpdateEmailIsMultipartWithAButton(t *testing.T) {
-	text, html := updateEmail("Andrew", "0.13.0.0", "0.12.0.0", "https://hub.example/settings?tab=updates&install=0.13.0.0", "## [0.13.0.0]\n- <new> thing")
-	if !strings.Contains(text, "https://hub.example/settings?tab=updates&install=0.13.0.0") {
+	text, html := updateEmail("Andrew", "1.13.0.0", "1.12.0.0", "https://hub.example/settings?tab=updates&install=1.13.0.0", "## [1.13.0.0]\n- <new> thing")
+	if !strings.Contains(text, "https://hub.example/settings?tab=updates&install=1.13.0.0") {
 		t.Fatal("text part has no link")
 	}
-	if !strings.Contains(html, ">Update LANHub</a>") || !strings.Contains(html, "&amp;install=0.13.0.0") || strings.Contains(html, "<new>") {
+	if !strings.Contains(html, ">Update LANHub</a>") || !strings.Contains(html, "&amp;install=1.13.0.0") || strings.Contains(html, "<new>") {
 		t.Fatalf("html part: %s", html)
 	}
-	raw := buildMessage("LANHub <lab@example.com>", "a@example.com", "LANHub 0.13.0.0 is available", text, html)
+	raw := buildMessage("LANHub <lab@example.com>", "a@example.com", "LANHub 1.13.0.0 is available", text, html)
 	msg, err := mail.ReadMessage(strings.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
@@ -294,17 +294,17 @@ func TestUpdatesTabBannerAndPermissions(t *testing.T) {
 	h := newTestHub(t)
 	h.user("admin@example.com", true)
 	h.user("user@example.com", false)
-	h.app.setSetting("update_latest", "0.99.0.0")
-	h.app.setSetting("update_notes", "## [0.99.0.0]\n- shiny")
+	h.app.setSetting("update_latest", "1.99.0.0")
+	h.app.setSetting("update_notes", "## [1.99.0.0]\n- shiny")
 
 	admin := h.client()
 	admin.login("admin@example.com")
 	_, body := admin.get("/dashboard")
-	if !strings.Contains(body, "LANHub 0.99.0.0</b> is available") {
+	if !strings.Contains(body, "LANHub 1.99.0.0</b> is available") {
 		t.Fatal("admins don't see the update banner")
 	}
 	resp, body := admin.get("/settings?tab=updates")
-	if resp.StatusCode != 200 || !strings.Contains(body, "Update to 0.99.0.0") || !strings.Contains(body, "shiny") || !strings.Contains(body, `aria-current="page">Updates`) {
+	if resp.StatusCode != 200 || !strings.Contains(body, "Update to 1.99.0.0") || !strings.Contains(body, "shiny") || !strings.Contains(body, `aria-current="page">Updates`) {
 		t.Fatalf("updates tab: %d", resp.StatusCode)
 	}
 	if _, body := admin.get("/settings"); !strings.Contains(body, "Email (SMTP)") || strings.Contains(body, "Check for updates") {
@@ -316,13 +316,13 @@ func TestUpdatesTabBannerAndPermissions(t *testing.T) {
 	if _, body := user.get("/dashboard"); strings.Contains(body, "is available") {
 		t.Fatal("non-admins see the update banner")
 	}
-	if resp, _ := user.postForm("/settings/updates/install", url.Values{"version": {"0.99.0.0"}}); resp.StatusCode != http.StatusForbidden {
+	if resp, _ := user.postForm("/settings/updates/install", url.Values{"version": {"1.99.0.0"}}); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("non-admin install: %d", resp.StatusCode)
 	}
 
 	// Without the CSRF token, nothing happens.
 	plain := admin.http
-	resp, err := plain.PostForm(h.srv.URL+"/settings/updates/install", url.Values{"version": {"0.99.0.0"}})
+	resp, err := plain.PostForm(h.srv.URL+"/settings/updates/install", url.Values{"version": {"1.99.0.0"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,10 +348,10 @@ func TestCheckAndInstallFromARegistry(t *testing.T) {
 	h := newTestHub(t)
 	h.user("admin@example.com", true)
 	reg := newFakeRegistry(t)
-	hubProg := "#!/bin/sh\necho 0.99.0.0\n"
-	mediaProg := "#!/bin/sh\necho 0.99.0.0\n"
-	reg.addImage("hub", "0.99.0.0", layerWith(t, map[string]string{"lanhub-hub": hubProg}))
-	reg.addImage("media", "0.99.0.0", layerWith(t, map[string]string{"etc/alpine-release": "3.22"}),
+	hubProg := "#!/bin/sh\necho 1.99.0.0\n"
+	mediaProg := "#!/bin/sh\necho 1.99.0.0\n"
+	reg.addImage("hub", "1.99.0.0", layerWith(t, map[string]string{"lanhub-hub": hubProg}))
+	reg.addImage("media", "1.99.0.0", layerWith(t, map[string]string{"etc/alpine-release": "3.22"}),
 		layerWith(t, map[string]string{"usr/local/bin/lanhub-media": mediaProg}))
 
 	u := h.app.upd
@@ -359,14 +359,14 @@ func TestCheckAndInstallFromARegistry(t *testing.T) {
 	u.hubDir, u.mediaDir = filepath.Join(t.TempDir(), "hub"), filepath.Join(t.TempDir(), "media")
 
 	v, err := u.check(context.Background(), true)
-	if err != nil || v != "0.99.0.0" || u.latest() != "0.99.0.0" || h.store.Setting("update_notified") != "0.99.0.0" {
+	if err != nil || v != "1.99.0.0" || u.latest() != "1.99.0.0" || h.store.Setting("update_notified") != "1.99.0.0" {
 		t.Fatalf("check: %v %q latest %q", err, v, u.latest())
 	}
 
-	if err := u.install("0.99.0.0"); err != nil {
+	if err := u.install("1.99.0.0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := u.install("0.99.0.0"); err == nil {
+	if err := u.install("1.99.0.0"); err == nil {
 		t.Fatal("a second install ran at the same time")
 	}
 	select {
@@ -378,10 +378,10 @@ func TestCheckAndInstallFromARegistry(t *testing.T) {
 		t.Fatalf("install didn't finish: %+v", u.status())
 	}
 	hm, mm := readStaged(u.hubDir), readStaged(u.mediaDir)
-	if hm == nil || hm.Version != "0.99.0.0" || hm.Attempts != 1 || hm.SHA256 != fileSHA256(filepath.Join(u.hubDir, "lanhub-hub")) {
+	if hm == nil || hm.Version != "1.99.0.0" || hm.Attempts != 1 || hm.SHA256 != fileSHA256(filepath.Join(u.hubDir, "lanhub-hub")) {
 		t.Fatalf("hub manifest %+v", hm)
 	}
-	if mm == nil || mm.Version != "0.99.0.0" || mm.SHA256 != fileSHA256(filepath.Join(u.mediaDir, "lanhub-media")) {
+	if mm == nil || mm.Version != "1.99.0.0" || mm.SHA256 != fileSHA256(filepath.Join(u.mediaDir, "lanhub-media")) {
 		t.Fatalf("media manifest %+v", mm)
 	}
 	if st := u.status(); st.Phase != "restarting" {
@@ -389,12 +389,12 @@ func TestCheckAndInstallFromARegistry(t *testing.T) {
 	}
 
 	// A program that lies about its version is refused.
-	reg.addImage("hub", "0.99.0.1", layerWith(t, map[string]string{"lanhub-hub": "#!/bin/sh\necho 0.1.0.0\n"}))
+	reg.addImage("hub", "1.99.0.1", layerWith(t, map[string]string{"lanhub-hub": "#!/bin/sh\necho 0.1.0.0\n"}))
 	u.mu.Lock()
 	u.phase = ""
 	u.mu.Unlock()
 	u.check(context.Background(), false)
-	u.install("0.99.0.1")
+	u.install("1.99.0.1")
 	deadline := time.Now().Add(20 * time.Second)
 	for u.status().Phase == "downloading" && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
@@ -402,7 +402,7 @@ func TestCheckAndInstallFromARegistry(t *testing.T) {
 	if st := u.status(); st.Phase != "failed" || !strings.Contains(st.Detail, "0.1.0.0") {
 		t.Fatalf("lying program: %+v", st)
 	}
-	if readStaged(u.hubDir).Version != "0.99.0.0" {
+	if readStaged(u.hubDir).Version != "1.99.0.0" {
 		t.Fatal("a failed install replaced the staged hub")
 	}
 }
@@ -411,7 +411,7 @@ func TestLoginReturnsToTheIntendedPageOnly(t *testing.T) {
 	h := newTestHub(t)
 	h.user("admin@example.com", true)
 	c := h.client()
-	if resp, _ := c.get("/settings?tab=updates&install=0.99.0.0"); resp.Header.Get("Location") != "/login" {
+	if resp, _ := c.get("/settings?tab=updates&install=1.99.0.0"); resp.Header.Get("Location") != "/login" {
 		t.Fatalf("logged-out visit went to %q", resp.Header.Get("Location"))
 	}
 	c.get("/login")
@@ -419,7 +419,7 @@ func TestLoginReturnsToTheIntendedPageOnly(t *testing.T) {
 	c.get("/verify-2fa")
 	code, _ := totpCode(totpSecret, time.Now().Unix()/30)
 	resp, _ := c.postForm("/verify-2fa", url.Values{"code": {code}})
-	if got := resp.Header.Get("Location"); got != "/settings?tab=updates&install=0.99.0.0" {
+	if got := resp.Header.Get("Location"); got != "/settings?tab=updates&install=1.99.0.0" {
 		t.Fatalf("after login went to %q", got)
 	}
 	for in, want := range map[string]string{"//evil.example/x": "/dashboard", "https://evil.example": "/dashboard", "/\\evil": "/dashboard", "": "/dashboard", "/agents": "/agents", "/a\r\nSet-Cookie: x": "/dashboard"} {
