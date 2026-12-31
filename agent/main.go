@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const agentVersion = "1.7.0"
+const agentVersion = "1.7.1"
 
 var logFilePath string
 

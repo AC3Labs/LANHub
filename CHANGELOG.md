@@ -3,6 +3,11 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [0.20.1.0] - 2026-12-31
+
+- **Security:** built with Go 1.27.5, which fixes published flaws in Go's standard library that the hub and agent
+  used. Nothing else changes. Update the hub, then the agents from the Agents page. Agent 1.7.1.
+
 ## 0.20.0.0 — 2026-12-30
 
 - **Add a computer without typing anything (Windows 10 and 11).** Download the

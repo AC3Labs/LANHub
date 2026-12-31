@@ -1,7 +1,7 @@
 # LANHub Go hub. Two stages: build a static binary, then ship it alone.
 # Build from the repo's root (the hub carries the agent builds it hands out):
 #   docker build -f gohub/Dockerfile .
-FROM golang:1.27.3 AS build
+FROM golang:1.27.5 AS build
 WORKDIR /src/gohub
 COPY gohub/go.mod gohub/go.sum ./
 RUN go mod download
