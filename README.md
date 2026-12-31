@@ -206,7 +206,13 @@ EMAIL -password PASSWORD`.)
 
 ### 2. Install an agent on each machine you want to browse
 
-Add the machine on the hub's Dashboard first (**Add Machine**; pick or
+**Windows 10 and 11, nothing to type:** on the computer you want to add, open
+LANHub, click **Add a computer**, then **Download for Windows**. Open the file
+and click **Yes**. The computer appears in LANHub by itself. Removing it on the
+Dashboard uninstalls the agent again. The installer isn't code-signed, so
+Windows may warn you (**More info**, then **Run anyway**).
+
+**By hand (Windows or Linux):** choose **Add by hand** on the hub's Dashboard (pick or
 generate a token). The form then shows a one-line command that installs
 the agent with that token; run it on the machine:
 

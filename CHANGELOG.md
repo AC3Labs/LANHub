@@ -3,6 +3,16 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## 0.20.0.0 — 2026-12-30
+
+- **Add a computer without typing anything (Windows 10 and 11).** Download the
+  installer from LANHub on that computer, double-click it and click Yes; it
+  appears in your machines by itself. The download works for a week, so it can
+  be carried to other computers. Agent 1.7.0.
+- A computer added this way is followed if your router gives it a new address.
+- Removing a computer now uninstalls its agent (Windows, agent 1.7.0 or later,
+  while the computer is on). Otherwise LANHub says the agent is still there.
+
 ## [0.19.0.0] - 2026-12-29
 
 ### Added

@@ -348,7 +348,55 @@ func (app *App) deleteMachine(w http.ResponseWriter, r *http.Request) {
 		app.errorPage(w, r, 403, "You need full access to delete this machine.")
 		return
 	}
+	m, err := app.store.Machine(id)
+	if err != nil {
+		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+		return
+	}
+	note := app.uninstallAgent(r.Context(), m)
 	app.store.db.Exec(`DELETE FROM machines WHERE id = ?`, id)
 	app.store.ForgetCertPin(id)
+	sessionFrom(r).Flash(note)
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+// uninstallAgent takes the agent off a computer that's being removed, and
+// says what happened. The computer is removed from the hub either way.
+func (app *App) uninstallAgent(ctx context.Context, m *Machine) string {
+	left := m.Name + " was removed, but its agent is still installed on it: "
+	ag, err := app.store.Agent(m)
+	if err != nil {
+		return left + "the hub couldn't read its token."
+	}
+	// The same computer listed twice still needs its agent.
+	others, err := app.store.AllMachines()
+	if err != nil {
+		return left + "the hub couldn't check its other computers."
+	}
+	for _, o := range others {
+		if o.ID == m.ID {
+			continue
+		}
+		if tok, err := app.store.AgentToken(o); (err == nil && tok == ag.token) || (o.Host == m.Host && o.Port == m.Port) {
+			return m.Name + " was removed. Its agent was left installed because " + o.Name + " uses it too."
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	h, err := ag.Health(ctx)
+	if err != nil {
+		return left + "it couldn't be reached."
+	}
+	if !h.Has("uninstall") {
+		return left + "this agent can't uninstall itself."
+	}
+	req, err := ag.newRequest(ctx, http.MethodPost, "/api/uninstall", nil, nil)
+	if err == nil {
+		var resp *http.Response
+		if resp, err = ag.do(req); err == nil {
+			resp.Body.Close()
+			return m.Name + " was removed, and its agent is uninstalling."
+		}
+	}
+	return left + "it didn't accept the request."
 }

@@ -1,0 +1,57 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="max-w-2xl mx-auto py-8 px-4 sm:px-6"
+     x-data="{ known: {{$d.Known}}, added: [], clicked: false, copied: false,
+       address: location.origin + '/add-computer/windows',
+       copy() { this.$refs.address.select(); this.copied = document.execCommand('copy'); },
+       async look() {
+         const r = await fetch('/api/machines', { headers: { Accept: 'application/json' } });
+         if (r.ok) this.added = (await r.json()).filter(m => !this.known.includes(m.id));
+       } }"
+     x-init="setInterval(() => look(), 4000)">
+    <a href="/dashboard" class="text-xs text-stone-400 hover:text-stone-600">&larr; Dashboard</a>
+    <h2 class="font-semibold text-xl text-stone-800 mt-1">Add a computer</h2>
+    <p class="text-sm text-stone-500 mt-1">For Windows 10 and 11. There is nothing to type.</p>
+
+    {{if $d.Local}}
+    <div class="mt-4 rounded-lg border border-stone-200 bg-stone-50 p-4 text-sm text-red-600">
+        You opened LANHub with the address "localhost", which other computers can't use. Open it with this computer's network address (like 192.168.1.20) before downloading.
+    </div>
+    {{end}}
+
+    {{if not $d.Available}}
+    <div class="mt-4 rounded-xl border border-dashed border-stone-300 bg-paper p-6 text-sm text-stone-500">This hub was built without the Windows agent, so it can't make an installer.</div>
+    {{else}}
+    <div class="mt-4 rounded-xl bg-paper shadow-soft border border-stone-200 p-6 space-y-6 text-sm text-stone-700">
+        <div>
+            <p class="font-semibold text-stone-800">1. Download the installer</p>
+            <p class="mt-1">Do this on the computer you want to add: open LANHub there and come to this page.</p>
+            <a href="/add-computer/windows" @click="clicked = true" class="inline-flex items-center mt-3 px-4 py-2 bg-tan-500 border border-transparent rounded-md font-semibold text-xs text-black uppercase tracking-widest hover:bg-tan-600 transition">Download for Windows</a>
+            <div x-show="clicked" x-cloak class="mt-3 rounded-lg border border-stone-200 bg-stone-50 p-4">
+                <p><strong>Starting the download.</strong> Press <strong>Ctrl+J</strong> to see it. If your browser asks, choose <strong>Keep</strong>.</p>
+                <p class="mt-2">Nothing there? Some browsers block the button. Copy this address, paste it into the bar at the very top of your browser, and press <strong>Enter</strong>:</p>
+                <input x-ref="address" :value="address" readonly @focus="$event.target.select()" class="mt-2 block w-full border-stone-300 rounded-md shadow-sm text-sm font-mono">
+                <button type="button" @click="copy()" class="mt-2 text-xs font-medium px-3 py-1.5 rounded-md border border-stone-200 bg-white text-black hover:bg-gray-100 transition" x-text="copied ? 'Copied' : 'Copy address'"></button>
+            </div>
+        </div>
+        <div>
+            <p class="font-semibold text-stone-800">2. Open the file you downloaded</p>
+            <p class="mt-1">It's in your Downloads folder and its name starts with <strong>LANHub-Setup</strong>. Double-click it. Don't rename it.</p>
+            <p class="mt-1">If Windows says "Windows protected your PC", click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+        </div>
+        <div>
+            <p class="font-semibold text-stone-800">3. Click Yes</p>
+            <p class="mt-1">Windows asks for permission, then LANHub asks you to confirm. That's all.</p>
+        </div>
+        <p class="text-stone-500">To add more computers, you can carry the same file over on a USB stick. It works for at least a day after you download it, and only adds computers to your account, so don't share it.</p>
+    </div>
+
+    <div class="mt-4 rounded-xl bg-paper border border-stone-200 p-4 text-sm">
+        <p x-show="!added.length" class="text-stone-500">New computers show up here by themselves.</p>
+        <template x-for="m in added" :key="m.id">
+            <p class="text-stone-800">✓ <strong x-text="m.name"></strong> was added. <a class="text-tan-600 hover:text-tan-700" :href="'/explorer?machine=' + m.id">Browse its files</a></p>
+        </template>
+    </div>
+    {{end}}
+</div>
+{{end}}

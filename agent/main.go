@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const agentVersion = "1.6.0"
+const agentVersion = "1.7.0"
 
 var logFilePath string
 
@@ -53,6 +53,10 @@ func main() {
 		return
 	}
 
+	if len(os.Args) == 1 && runSetupIfInstaller() {
+		return
+	}
+
 	cfg, srv, err := setup()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -73,6 +77,9 @@ func setup() (*Config, *http.Server, error) {
 	}
 
 	setAllowedRoots(cfg.AllowedRoots)
+	if cfg.HubURL != "" {
+		go keepCheckingIn(cfg)
+	}
 
 	logFilePath = cfg.LogFile
 	if logFilePath == "" {
@@ -129,6 +136,7 @@ func setup() (*Config, *http.Server, error) {
 	mux.HandleFunc("POST /api/fetches/{id}/commit", handleCommitFetch)
 	mux.HandleFunc("POST /api/fetches/{id}/abort", handleAbortFetch)
 	mux.HandleFunc("POST /api/self-update", handleSelfUpdate)
+	mux.HandleFunc("POST /api/uninstall", handleUninstall)
 
 	handler := loggingMiddleware(authMiddleware(cfg.Token, mux))
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))

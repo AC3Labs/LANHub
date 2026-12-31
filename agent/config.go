@@ -19,6 +19,7 @@ type Config struct {
 	SearchIndex  *bool    `json:"search_index"` // false turns the name index off
 	CertFile     string   `json:"cert_file"`
 	KeyFile      string   `json:"key_file"`
+	HubURL       string   `json:"hub_url"` // set by the double-click setup; see setup.go
 }
 
 func loadConfig(path string) (*Config, error) {

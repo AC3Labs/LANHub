@@ -75,6 +75,7 @@ var pageFiles = map[string][]string{
 	"explorer":      {"layout.html", "explorer.html"},
 	"activity":      {"layout.html", "activity.html"},
 	"agents":        {"layout.html", "agents.html"},
+	"addcomputer":   {"layout.html", "addcomputer.html"},
 	"agentlog":      {"layout.html", "agentlog.html"},
 	"syncrules":     {"layout.html", "syncrules.html"},
 	"users":         {"layout.html", "users.html"},
@@ -194,6 +195,9 @@ func (app *App) routes() http.Handler {
 	mux.HandleFunc("GET /agent/install.sh", app.agentInstallScript)
 	mux.HandleFunc("GET /agent/install.ps1", app.agentInstallScript)
 	mux.HandleFunc("GET /agent/download/{name}", app.agentDownload)
+	// Called by agents: a setup code or a signature stands in for a session.
+	mux.HandleFunc("POST /agent/enroll", app.agentEnroll)
+	mux.HandleFunc("POST /agent/checkin", app.agentCheckin)
 
 	guest := func(h handler) http.Handler { return app.withSession(app.csrf(h)) }
 	auth := func(h handler) http.Handler { return app.withSession(app.requireAuth(app.csrf(h))) }
@@ -210,6 +214,8 @@ func (app *App) routes() http.Handler {
 	mux.Handle("POST /logout", auth(app.doLogout))
 
 	app.notifyRoutes(mux, auth)
+	mux.Handle("GET /add-computer", auth(app.addComputer))
+	mux.Handle("GET /add-computer/windows", auth(app.addComputerDownload))
 	mux.Handle("GET /dashboard", auth(app.dashboard))
 	mux.Handle("GET /machines", auth(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/dashboard", http.StatusFound) }))
 	mux.Handle("GET /api/dashboard/status", auth(app.apiDashboardStatus))
