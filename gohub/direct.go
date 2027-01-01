@@ -68,10 +68,10 @@ type agentFetch struct {
 	Error  *string `json:"error"`
 }
 
-func (a *AgentClient) CreateFetch(ctx context.Context, sourceURL, pass, dest string, size int64, insecure bool) (agentFetch, error) {
+func (a *AgentClient) CreateFetch(ctx context.Context, sourceURL, pass, dest string, size int64, insecure bool, pin string) (agentFetch, error) {
 	var out agentFetch
 	return out, a.postJSON(ctx, "/api/fetches", map[string]any{
-		"source_url": sourceURL, "pass": pass, "destination": dest, "size": size, "insecure": insecure,
+		"source_url": sourceURL, "pass": pass, "destination": dest, "size": size, "insecure": insecure, "cert_sha256": pin,
 	}, &out)
 }
 
@@ -141,6 +141,11 @@ func (j *relayJob) canGoDirect() bool {
 	if err1 != nil || err2 != nil || !sh.Has("fetch") || !dh.Has("fetch") {
 		return false
 	}
+	// A self-signed source is only fetched from by an agent that can check it
+	// is the one the hub knows; otherwise the hub relays over its own check.
+	if j.src.UseTLS && isPrivateHost(j.src.Host) && (!dh.Has("pinned-fetch") || j.sa.pin() == "") {
+		return false
+	}
 	// A machine with two connections (say wired and Wi-Fi) may fetch from
 	// either address, so the pass names them all.
 	j.holders = dh.Addresses
@@ -178,7 +183,11 @@ func (j *relayJob) directFile(src *Entry, dstPath string) error {
 	sourceURL := j.src.BaseURL() + "/api/pass-download"
 	insecure := j.src.UseTLS && isPrivateHost(j.src.Host)
 
-	f, err := j.da.CreateFetch(j.ctx, sourceURL, mintPass(j.sa.token, fields), dstPath, size, insecure)
+	pin := ""
+	if insecure {
+		pin = j.sa.pin()
+	}
+	f, err := j.da.CreateFetch(j.ctx, sourceURL, mintPass(j.sa.token, fields), dstPath, size, insecure, pin)
 	if err != nil {
 		if agentStatus(err) == http.StatusConflict {
 			return err // the name is taken: the relay would refuse too

@@ -21,7 +21,9 @@ func TestMediaSourceLinksAreSignedPerFileAndExpire(t *testing.T) {
 	box := h.machine("box", agent.srv, "linux")
 	h.app.media = mediaConfig{url: "http://media", secret: "s", sourceBase: h.srv.URL}
 
-	link := h.app.sourceURL(box, "/v/a.mkv")
+	viewer := h.user("viewer@x.test", false)
+	h.grant(viewer, box, "read_only")
+	link := h.app.sourceURL(viewer, box, "/v/a.mkv")
 	resp, err := http.Get(link)
 	if err != nil {
 		t.Fatal(err)
@@ -41,10 +43,16 @@ func TestMediaSourceLinksAreSignedPerFileAndExpire(t *testing.T) {
 	}
 	// Expired: refused.
 	exp := time.Now().Add(-time.Minute).Unix()
-	old := fmt.Sprintf("%s/media-source?m=%d&p=%s&exp=%d&sig=%s", h.srv.URL, box, url.QueryEscape("/v/a.mkv"), exp, h.app.signSource(box, "/v/a.mkv", exp))
+	old := fmt.Sprintf("%s/media-source?u=%d&m=%d&p=%s&exp=%d&sig=%s", h.srv.URL, viewer, box, url.QueryEscape("/v/a.mkv"), exp, h.app.signSource(viewer, box, "/v/a.mkv", exp))
 	if resp, _ := http.Get(old); resp.StatusCode != 403 {
 		t.Fatalf("expired link: %d", resp.StatusCode)
 	}
+	// Taking the person's access away stops the link they already have.
+	h.exec(`DELETE FROM machine_user WHERE user_id = ?`, viewer)
+	if resp, _ := http.Get(link); resp.StatusCode != 403 {
+		t.Fatalf("link after access was removed: %d", resp.StatusCode)
+	}
+	h.grant(viewer, box, "read_only")
 	// Range passes through to the agent.
 	agent.honourRange = true
 	req, _ := http.NewRequest(http.MethodGet, link, nil)
@@ -126,7 +134,7 @@ func TestMediaSourceEmulatesRangeForAgentsWithoutIt(t *testing.T) {
 	agent.files["/v/a.mp4"] = []byte("0123456789abcdefghij")
 	box := h.machine("box", agent.srv, "linux")
 	h.app.media = mediaConfig{url: "http://media", secret: "s", sourceBase: h.srv.URL}
-	link := h.app.sourceURL(box, "/v/a.mp4")
+	link := h.app.sourceURL(func() int64 { u := h.user("v2@x.test", false); h.grant(u, box, "read_only"); return u }(), box, "/v/a.mp4")
 	for rng, want := range map[string]string{"bytes=10-14": "abcde", "bytes=15-": "fghij", "bytes=-3": "hij", "bytes=0-0": "0"} {
 		req, _ := http.NewRequest(http.MethodGet, link, nil)
 		req.Header.Set("Range", rng)

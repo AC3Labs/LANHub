@@ -488,6 +488,7 @@ EOF
 # Written by install-hub.sh; running it again rewrites this file.
 MEDIA_LISTEN=127.0.0.1:$MEDIA_PORT
 MEDIA_SECRET_FILE=$MEDIA_DIR/secret
+MEDIA_SOURCE_ORIGIN=http://127.0.0.1:$PORT
 EOF
 fi
 chmod 644 "$CONF_DIR/lanhub.env"
@@ -682,6 +683,10 @@ say "  Open this address in a web browser on any computer on your network:"
 say ""
 say "      ${B}$url${N}"
 say ""
+if [ -f "$DATA_DIR/setup-code" ]; then
+    say "  Setup code (the page asks for it):  ${B}$(as_user "$SERVICE_USER" "$(command -v head)" -c 20 "$DATA_DIR/setup-code" | tr -cd A-Z0-9)${N}"
+    say ""
+fi
 if ! $HAD_DATA; then
     say "  The page asks you to create your admin account (your name, email and a"
     say "  password), then helps you set up an authenticator app on your phone"

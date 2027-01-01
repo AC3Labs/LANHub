@@ -16,7 +16,7 @@ func TestSetupCreatesTheFirstAdminOnlyOnce(t *testing.T) {
 		t.Fatal("an empty hub should send /login to /setup")
 	}
 	c.get("/setup")
-	resp, _ := c.postForm("/setup", url.Values{"name": {"First"}, "email": {"first@example.com"}, "password": {"long-enough-1"}, "password_confirmation": {"long-enough-1"}})
+	resp, _ := c.postForm("/setup", url.Values{"setup_code": {h.app.setupCode}, "name": {"First"}, "email": {"first@example.com"}, "password": {"long-enough-1"}, "password_confirmation": {"long-enough-1"}})
 	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/profile") {
 		t.Fatalf("setup: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
@@ -30,7 +30,7 @@ func TestSetupCreatesTheFirstAdminOnlyOnce(t *testing.T) {
 	// Once anyone exists, setup can't make another admin.
 	c2 := h.client()
 	c2.get("/login")
-	c2.postForm("/setup", url.Values{"name": {"Second"}, "email": {"second@example.com"}, "password": {"long-enough-1"}, "password_confirmation": {"long-enough-1"}})
+	c2.postForm("/setup", url.Values{"setup_code": {h.app.setupCode}, "name": {"Second"}, "email": {"second@example.com"}, "password": {"long-enough-1"}, "password_confirmation": {"long-enough-1"}})
 	if _, err := h.store.UserByEmail("second@example.com"); err == nil {
 		t.Fatal("setup must refuse once a user exists")
 	}

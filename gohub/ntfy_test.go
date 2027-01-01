@@ -10,6 +10,7 @@ import (
 )
 
 func TestNtfyConnectAndDeliver(t *testing.T) {
+	t.Setenv("LANHUB_ALLOW_USER_PRIVATE", "true") // the pretend server is on loopback
 	h := newTestHub(t)
 	var mu sync.Mutex
 	var got []map[string]any

@@ -28,10 +28,12 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -85,6 +87,7 @@ func atoi(s string, def int) int {
 
 type server struct {
 	cfg        config
+	probes     chan struct{} // ffprobe runs at once
 	transcodes chan struct{}
 	remuxes    chan struct{}
 	active     atomic.Int32
@@ -119,7 +122,7 @@ func main() {
 		}
 	}
 	cfg.vaapiDevice = detectVAAPI(getenv("MEDIA_HWACCEL", "auto"))
-	s := &server{cfg: cfg, transcodes: make(chan struct{}, cfg.maxTranscodes), remuxes: make(chan struct{}, cfg.maxRemux)}
+	s := &server{cfg: cfg, probes: make(chan struct{}, 4), transcodes: make(chan struct{}, cfg.maxTranscodes), remuxes: make(chan struct{}, cfg.maxRemux)}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
@@ -354,16 +357,26 @@ func (s *server) probe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"message": "source is required"})
 		return
 	}
+	if !s.sourceAllowed(req.Source) {
+		writeJSON(w, 403, map[string]string{"message": "That source isn't this LANHub."})
+		return
+	}
+	select {
+	case s.probes <- struct{}{}:
+		defer func() { <-s.probes }()
+	case <-r.Context().Done():
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
-		"-analyzeduration", "5000000", "-probesize", "10000000", req.Source)
+		"-analyzeduration", "5000000", "-probesize", "10000000", "-protocol_whitelist", protocols, req.Source)
 	out, err := cmd.Output()
 	if err != nil {
 		msg := "The file couldn't be read."
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
-			msg += " " + lastLine(string(ee.Stderr))
+			msg += " " + redact(lastLine(string(ee.Stderr)))
 		}
 		writeJSON(w, 422, map[string]string{"message": msg})
 		return
@@ -395,7 +408,7 @@ func (s *server) ffmpegArgs(mode, source string, start float64, audioCodec strin
 	if start > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(start, 'f', 2, 64))
 	}
-	args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-i", source,
+	args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-protocol_whitelist", protocols, "-i", source,
 		"-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn")
 	h := s.cfg.maxHeight
 	switch mode {
@@ -449,6 +462,10 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	defer s.active.Add(-1)
 
 	// The viewer closing the preview cancels the request, which kills ffmpeg.
+	if !s.sourceAllowed(source) {
+		http.Error(w, "That source isn't this LANHub.", http.StatusForbidden)
+		return
+	}
 	args := s.ffmpegArgs(mode, source, start, q.Get("audio"))
 	cmd := exec.CommandContext(r.Context(), "nice", append([]string{"-n", "10", "ffmpeg"}, args...)...)
 	stdout, err := cmd.StdoutPipe()
@@ -472,7 +489,7 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	case r.Context().Err() != nil:
 		log.Printf("%s from %.0fs stopped by the viewer after %s (%d MB)", mode, start, time.Since(began).Round(time.Second), n>>20)
 	case waitErr != nil || copyErr != nil:
-		log.Printf("%s from %.0fs failed after %s: %v %v %s", mode, start, time.Since(began).Round(time.Second), waitErr, copyErr, strings.TrimSpace(stderr.String()))
+		log.Printf("%s from %.0fs failed after %s: %v %v %s", mode, start, time.Since(began).Round(time.Second), waitErr, copyErr, redact(strings.TrimSpace(stderr.String())))
 	default:
 		log.Printf("%s from %.0fs finished in %s (%d MB)", mode, start, time.Since(began).Round(time.Second), n>>20)
 	}
@@ -504,3 +521,23 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 	l.w.Write(p)
 	return len(p), nil
 }
+
+// What ffmpeg may open while reading a source: the hub over HTTP and nothing
+// else, whatever a crafted file refers to.
+const protocols = "http,https,tcp,tls"
+
+// sourceAllowed takes only LANHub's signed file links, and with
+// MEDIA_SOURCE_ORIGIN set (the compose file and installer do) only from there.
+func (s *server) sourceAllowed(source string) bool {
+	u, err := url.Parse(source)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || !strings.HasSuffix(u.Path, "/media-source") {
+		return false
+	}
+	want := strings.TrimRight(os.Getenv("MEDIA_SOURCE_ORIGIN"), "/")
+	return want == "" || strings.EqualFold(u.Scheme+"://"+u.Host+strings.TrimSuffix(u.Path, "/media-source"), want)
+}
+
+var signature = regexp.MustCompile(`(sig=)[0-9a-f]+`)
+
+// redact keeps a file link's signature out of messages and logs.
+func redact(s string) string { return signature.ReplaceAllString(s, "${1}hidden") }

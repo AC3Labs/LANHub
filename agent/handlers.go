@@ -173,7 +173,7 @@ func (t throttledFile) Read(p []byte) (int, error) {
 // video can be seeked and a reader can fetch just the part it needs. The
 // caller sets Content-Type and Content-Disposition first.
 func serveFile(w http.ResponseWriter, r *http.Request, filePath string, delay time.Duration) {
-	f, err := os.Open(filePath)
+	f, err := fsOpen(filePath)
 	if err != nil {
 		writeError(w, 403, "Permission denied reading "+filePath+".")
 		return
@@ -260,7 +260,7 @@ func handlePreview(cfg *Config) http.HandlerFunc {
 			guessed == "application/json" || guessed == "application/xml" || guessed == "application/x-yaml"
 
 		if isTextish {
-			f, err := os.Open(filePath)
+			f, err := fsOpen(filePath)
 			if err != nil {
 				writeError(w, 403, "Permission denied reading "+filePath+".")
 				return
@@ -300,7 +300,7 @@ func handleUpload(cfg *Config) http.HandlerFunc {
 			return
 		}
 
-		if err := os.MkdirAll(destDir, 0755); err != nil {
+		if err := fsMkdirAll(destDir, 0755); err != nil {
 			writeError(w, 500, err.Error())
 			return
 		}
@@ -313,33 +313,35 @@ func handleUpload(cfg *Config) http.HandlerFunc {
 		defer file.Close()
 
 		destPath := filepath.Join(destDir, header.Filename)
-		out, err := os.Create(destPath)
-		if err != nil {
-			writeError(w, 500, err.Error())
+		// A link with this name mustn't lead the upload somewhere else.
+		if destPath, err = resolvePath(destPath); err != nil {
+			handleErr(w, err)
 			return
 		}
-		defer out.Close()
-
 		delay := throttleDelay(cfg)
-		buf := make([]byte, chunkSize)
-		for {
-			n, readErr := file.Read(buf)
-			if n > 0 {
-				if _, writeErr := out.Write(buf[:n]); writeErr != nil {
-					writeError(w, 500, writeErr.Error())
-					return
+		err = writeAtomic(destPath, 0644, func(out io.Writer) error {
+			buf := make([]byte, chunkSize)
+			for {
+				n, readErr := file.Read(buf)
+				if n > 0 {
+					if _, writeErr := out.Write(buf[:n]); writeErr != nil {
+						return writeErr
+					}
+					if delay > 0 {
+						time.Sleep(delay)
+					}
 				}
-				if delay > 0 {
-					time.Sleep(delay)
+				if readErr == io.EOF {
+					return nil
+				}
+				if readErr != nil {
+					return readErr
 				}
 			}
-			if readErr == io.EOF {
-				break
-			}
-			if readErr != nil {
-				writeError(w, 500, readErr.Error())
-				return
-			}
+		})
+		if err != nil {
+			handleErr(w, err)
+			return
 		}
 
 		writeJSON(w, 200, toEntry(destPath))
@@ -347,6 +349,9 @@ func handleUpload(cfg *Config) http.HandlerFunc {
 }
 
 // --- mutating body-based endpoints ---
+
+// No request body is anywhere near this; it only stops a huge one being read.
+const maxJSONBody = 4 << 20
 
 type pathBody struct {
 	Path string `json:"path"`
@@ -369,7 +374,7 @@ type deleteBody struct {
 
 func decodeBody(r *http.Request, v any) error {
 	defer r.Body.Close()
-	return json.NewDecoder(r.Body).Decode(v)
+	return json.NewDecoder(io.LimitReader(r.Body, maxJSONBody)).Decode(v)
 }
 
 func handleMkdir(w http.ResponseWriter, r *http.Request) {
@@ -385,7 +390,7 @@ func handleMkdir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := os.MkdirAll(target, 0755); err != nil {
+	if err := fsMkdirAll(target, 0755); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
@@ -406,14 +411,18 @@ func handleRename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := filepath.Join(filepath.Dir(source), body.NewName)
+	target, err := resolveEntry(filepath.Join(filepath.Dir(source), body.NewName))
+	if err != nil {
+		handleErr(w, err)
+		return
+	}
 
 	if _, err := os.Stat(target); err == nil {
 		writeError(w, 409, target+" already exists.")
 		return
 	}
 
-	if err := os.Rename(source, target); err != nil {
+	if err := fsRename(source, target); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
@@ -444,12 +453,12 @@ func handleMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+	if err := fsMkdirAll(filepath.Dir(destination), 0755); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
 
-	if err := os.Rename(source, destination); err != nil {
+	if err := fsRename(source, destination); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
@@ -532,11 +541,11 @@ func handleDelete(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err := os.RemoveAll(target); err != nil {
+		if err := fsRemoveAll(target); err != nil {
 			writeError(w, 500, err.Error())
 			return
 		}
-	} else if err := os.Remove(target); err != nil {
+	} else if err := fsRemove(target); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}

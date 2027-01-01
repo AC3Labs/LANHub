@@ -55,6 +55,8 @@ services:
     depends_on: [hub]
     environment:
       MEDIA_SECRET_FILE: /media-key/secret
+      # Only read files from this hub (the same as MEDIA_SOURCE_BASE above).
+      MEDIA_SOURCE_ORIGIN: http://hub:8000
     volumes:
       - media_key:/media-key:ro
     tmpfs:

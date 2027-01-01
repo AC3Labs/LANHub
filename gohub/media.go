@@ -44,17 +44,17 @@ func (app *App) sourceKey() []byte {
 	return m.Sum(nil)
 }
 
-func (app *App) signSource(machineID int64, path string, exp int64) string {
+func (app *App) signSource(userID, machineID int64, path string, exp int64) string {
 	m := hmac.New(sha256.New, app.sourceKey())
-	fmt.Fprintf(m, "%d\x00%s\x00%d", machineID, path, exp)
+	fmt.Fprintf(m, "%d\x00%d\x00%s\x00%d", userID, machineID, path, exp)
 	return hex.EncodeToString(m.Sum(nil))
 }
 
 // sourceURL is what the media service reads the file from. Valid 12 hours,
 // long enough for a film, short enough to be useless later.
-func (app *App) sourceURL(machineID int64, path string) string {
+func (app *App) sourceURL(userID, machineID int64, path string) string {
 	exp := time.Now().Add(12 * time.Hour).Unix()
-	q := url.Values{"m": {strconv.FormatInt(machineID, 10)}, "p": {path}, "exp": {strconv.FormatInt(exp, 10)}, "sig": {app.signSource(machineID, path, exp)}}
+	q := url.Values{"m": {strconv.FormatInt(machineID, 10)}, "p": {path}, "exp": {strconv.FormatInt(exp, 10)}, "u": {strconv.FormatInt(userID, 10)}, "sig": {app.signSource(userID, machineID, path, exp)}}
 	return strings.TrimRight(app.media.sourceBase, "/") + "/media-source?" + q.Encode()
 }
 
@@ -66,8 +66,11 @@ func (app *App) mediaSource(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.ParseInt(q.Get("m"), 10, 64)
 	exp, _ := strconv.ParseInt(q.Get("exp"), 10, 64)
 	path := q.Get("p")
+	user, _ := strconv.ParseInt(q.Get("u"), 10, 64)
 	if id == 0 || path == "" || time.Now().Unix() > exp ||
-		!hmac.Equal([]byte(app.signSource(id, path, exp)), []byte(q.Get("sig"))) {
+		!hmac.Equal([]byte(app.signSource(user, id, path, exp)), []byte(q.Get("sig"))) ||
+		// Taking someone's access away stops their links too.
+		!app.store.CanAccess(user, id, "read_only") {
 		http.Error(w, "invalid or expired link", http.StatusForbidden)
 		return
 	}
@@ -197,7 +200,7 @@ func (app *App) apiMediaInfo(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, mediaPlan{Mode: "direct", Reason: "LANHub Media isn't set up, so only formats the browser plays itself will work."})
 		return
 	}
-	key := fmt.Sprintf("%d\x00%s", m.ID, path)
+	key := fmt.Sprintf("%d\x00%s", m.ID, path) // access was checked above
 	app.plans.mu.Lock()
 	if c, ok := app.plans.items[key]; ok && time.Since(c.at) < 10*time.Minute {
 		app.plans.mu.Unlock()
@@ -209,7 +212,7 @@ func (app *App) apiMediaInfo(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	health, _ := ag.Health(ctx)
-	body, _ := json.Marshal(map[string]string{"source": app.sourceURL(m.ID, path), "filename": baseName(path)})
+	body, _ := json.Marshal(map[string]string{"source": app.sourceURL(userFrom(r).ID, m.ID, path), "filename": baseName(path)})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(app.media.url, "/")+"/probe", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+app.media.secret)
 	req.Header.Set("Content-Type", "application/json")
@@ -256,7 +259,7 @@ func (app *App) play(w http.ResponseWriter, r *http.Request) {
 	}
 	start, _ := strconv.ParseFloat(q.Get("start"), 64)
 	u := strings.TrimRight(app.media.url, "/") + "/stream?" + url.Values{
-		"mode": {mode}, "source": {app.sourceURL(m.ID, path)}, "start": {strconv.FormatFloat(max(start, 0), 'f', 2, 64)}, "audio": {q.Get("audio")},
+		"mode": {mode}, "source": {app.sourceURL(userFrom(r).ID, m.ID, path)}, "start": {strconv.FormatFloat(max(start, 0), 'f', 2, 64)}, "audio": {q.Get("audio")},
 	}.Encode()
 	req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, u, nil)
 	req.Header.Set("Authorization", "Bearer "+app.media.secret)

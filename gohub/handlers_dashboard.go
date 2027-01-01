@@ -260,6 +260,9 @@ func (app *App) saveMachine(w http.ResponseWriter, r *http.Request) {
 	if len(f.Notes) > 1000 {
 		f.Errors["notes"] = "Notes can be 1000 characters at most."
 	}
+	if f.Host != "" && !computerAddressAllowed(r.Context(), userFrom(r), f.Host) {
+		f.Errors["host"] = "That address is the LANHub server itself. Only an administrator can add it."
+	}
 	if editing == nil && token == "" {
 		f.Errors["agent_token"] = "A token is required when registering a new machine."
 	}

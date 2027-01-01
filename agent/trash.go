@@ -163,12 +163,12 @@ func (t *trashStore) Move(path string) (*TrashItem, error) {
 			last = err
 			continue
 		}
-		if err := os.Mkdir(holder, 0700); err != nil {
+		if err := fsMkdir(holder, 0700); err != nil {
 			last = err
 			continue
 		}
 		item.Stored = filepath.Join(holder, item.Name)
-		if err := os.Rename(path, item.Stored); err != nil {
+		if err := fsRename(path, item.Stored); err != nil {
 			last = err
 			os.Remove(holder)
 			if created {
@@ -225,10 +225,10 @@ func (t *trashStore) Restore(id string) (*TrashItem, error) {
 	if _, err := os.Lstat(target); err == nil {
 		return nil, newError(409, "%s already exists, so the deleted one wasn't restored. Rename or move it first.", target)
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+	if err := fsMkdirAll(filepath.Dir(target), 0755); err != nil {
 		return nil, newError(500, "%s", err)
 	}
-	if err := os.Rename(item.Stored, target); err != nil {
+	if err := fsRename(item.Stored, target); err != nil {
 		return nil, newError(500, "Couldn't restore %s: %s", item.Name, err)
 	}
 	t.items = append(t.items[:i], t.items[i+1:]...)
@@ -263,7 +263,7 @@ func (t *trashStore) Purge(pick func(TrashItem) bool) (int, error) {
 		if !inTrash(item.Stored) {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Dir(item.Stored)); err != nil {
+		if err := fsRemoveAll(filepath.Dir(item.Stored)); err != nil {
 			failed = err
 			keep = append(keep, item)
 			continue

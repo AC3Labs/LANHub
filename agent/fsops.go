@@ -22,7 +22,7 @@ func copyTree(source, destination string) error {
 		target := filepath.Join(destination, rel)
 
 		if info.IsDir() {
-			return os.MkdirAll(target, info.Mode())
+			return fsMkdirAll(target, info.Mode())
 		}
 
 		return copyFile(p, target, info)
@@ -30,25 +30,22 @@ func copyTree(source, destination string) error {
 }
 
 func copyFile(source, destination string, info os.FileInfo) error {
-	if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+	if err := fsMkdirAll(filepath.Dir(destination), 0755); err != nil {
 		return err
 	}
 
-	src, err := os.Open(source)
+	src, err := fsOpen(source)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
 
-	dst, err := os.OpenFile(destination, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
-	if err != nil {
+	if err := writeAtomic(destination, info.Mode(), func(dst io.Writer) error {
+		_, err := io.Copy(dst, src)
+		return err
+	}); err != nil {
 		return err
 	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, src); err != nil {
-		return err
-	}
-
-	return os.Chtimes(destination, info.ModTime(), info.ModTime())
+	fsChtimes(destination, info.ModTime())
+	return nil
 }

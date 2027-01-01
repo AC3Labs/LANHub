@@ -40,6 +40,8 @@ type App struct {
 
 	push       *http.Client   // to the browsers' push services
 	selfHosted *http.Client   // to people's Monita and ntfy servers
+	publicOnly *http.Client   // the same for people who may not reach the local network
+	setupCode  string         // needed to create the first account
 	vapidMu    sync.Mutex     // one signing key, made once
 	sending    sync.WaitGroup // alerts still being pushed or emailed
 }
@@ -56,7 +58,9 @@ func newApp(cfg Config, store *Store) (*App, error) {
 	app.mailer = &Mailer{store: store, appName: cfg.AppName}
 	app.agentBuilds = loadAgentBundle(agentBuildsFS)
 	app.push = newPushClient()
-	app.selfHosted = newSelfHostedClient()
+	app.selfHosted = newSelfHostedClient(false)
+	app.publicOnly = newSelfHostedClient(true)
+	app.makeSetupCode()
 	app.upd = newUpdater(app)
 	app.relays = newRelayManager(app)
 	if err := app.loadTemplates(); err != nil {

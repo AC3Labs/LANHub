@@ -336,6 +336,20 @@ func (a *AgentClient) Copy(ctx context.Context, src, dst string) error {
 	return nil
 }
 
+// Replace gives source the name of destination in one step (agent 1.7.2+).
+func (a *AgentClient) Replace(ctx context.Context, source, destination string) error {
+	return a.postJSON(ctx, "/api/replace", map[string]any{"source": source, "destination": destination}, nil)
+}
+
+// pin is the certificate the hub has seen on this computer's agent, if any.
+func (a *AgentClient) pin() string {
+	var sum string
+	if a.store != nil {
+		a.store.db.QueryRow(`SELECT sha256 FROM go_machine_certs WHERE machine_id = ?`, a.m.ID).Scan(&sum)
+	}
+	return sum
+}
+
 func (a *AgentClient) Delete(ctx context.Context, path string) error {
 	return a.postJSON(ctx, "/api/delete", map[string]any{"path": path, "recursive": true}, nil)
 }

@@ -172,7 +172,7 @@ func runCopyOrMove(job *TransferJob) error {
 		}
 
 		if job.Kind == "move" {
-			return os.RemoveAll(job.Source)
+			return fsRemoveAll(job.Source)
 		}
 
 		return nil
@@ -183,52 +183,51 @@ func runCopyOrMove(job *TransferJob) error {
 	}
 
 	if job.Kind == "move" {
-		return os.Remove(job.Source)
+		return fsRemove(job.Source)
 	}
 
 	return nil
 }
 
 func copyFileWithProgress(source, destination string, job *TransferJob) error {
-	if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+	if err := fsMkdirAll(filepath.Dir(destination), 0755); err != nil {
 		return err
 	}
 
-	src, err := os.Open(source)
+	src, err := fsOpen(source)
 	if err != nil {
 		return err
 	}
 	defer src.Close()
 
-	dst, err := os.Create(destination)
+	err = writeAtomic(destination, 0644, func(dst io.Writer) error {
+		buf := make([]byte, chunkSize)
+		for {
+			n, readErr := src.Read(buf)
+			if n > 0 {
+				if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
+					return writeErr
+				}
+
+				job.mu.Lock()
+				job.BytesDone += int64(n)
+				job.mu.Unlock()
+			}
+
+			if readErr == io.EOF {
+				return nil
+			}
+			if readErr != nil {
+				return readErr
+			}
+		}
+	})
 	if err != nil {
 		return err
 	}
-	defer dst.Close()
-
-	buf := make([]byte, chunkSize)
-	for {
-		n, readErr := src.Read(buf)
-		if n > 0 {
-			if _, writeErr := dst.Write(buf[:n]); writeErr != nil {
-				return writeErr
-			}
-
-			job.mu.Lock()
-			job.BytesDone += int64(n)
-			job.mu.Unlock()
-		}
-
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return readErr
-		}
-	}
 
 	if info, err := os.Stat(source); err == nil {
-		os.Chtimes(destination, info.ModTime(), info.ModTime())
+		fsChtimes(destination, info.ModTime())
 	}
 
 	return nil

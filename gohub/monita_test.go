@@ -57,6 +57,7 @@ func (f *fakeMonita) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestMonitaConnectAndDeliver(t *testing.T) {
+	t.Setenv("LANHUB_ALLOW_USER_PRIVATE", "true") // the pretend server is on loopback
 	h := newTestHub(t)
 	fm := &fakeMonita{mfaCode: "123456"}
 	srv := httptest.NewServer(fm)

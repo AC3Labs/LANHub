@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const agentVersion = "1.7.1"
+const agentVersion = "1.7.2"
 
 var logFilePath string
 
@@ -118,6 +118,7 @@ func setup() (*Config, *http.Server, error) {
 	mux.HandleFunc("POST /api/move", handleMove)
 	mux.HandleFunc("POST /api/copy", handleCopy)
 	mux.HandleFunc("POST /api/delete", handleDelete)
+	mux.HandleFunc("POST /api/replace", handleReplace)
 	trash.routes(mux)
 	zipRoutes(mux)
 	scanRoutes(mux)
@@ -141,7 +142,8 @@ func setup() (*Config, *http.Server, error) {
 	handler := loggingMiddleware(authMiddleware(cfg.Token, mux))
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 
-	return cfg, &http.Server{Addr: addr, Handler: handler}, nil
+	// Only the headers and idle connections are timed: a big file may take hours.
+	return cfg, &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}, nil
 }
 
 // serve blocks until the server stops (error, or a clean Shutdown()).

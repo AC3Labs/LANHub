@@ -8,6 +8,7 @@ import (
 	"encoding/base32"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -207,19 +208,14 @@ func (app *App) agentEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Running the installer again on a computer updates its entry.
-	var existing *Machine
 	mine, _ := app.store.AccessibleMachines(userID, "name")
-	for _, m := range mine {
-		if m.Role != "full" {
-			continue
-		}
-		if tok, err := app.store.AgentToken(m); err == nil && tok == req.Token {
-			existing = m
-			break
-		}
-		if strings.EqualFold(m.Name, req.Name) {
-			existing = m
-		}
+	existing := app.replacedBy(r.Context(), mine, req)
+	if existing != nil && existing.UseTLS {
+		fail(http.StatusConflict, existing.Name+" is set to use HTTPS, which this installer would turn off. Remove it on the Dashboard first, or update its settings there.")
+		return
+	}
+	if existing == nil {
+		req.Name = app.freeName(req.Name)
 	}
 
 	host, reachable := app.reachableAgent(r.Context(), req.Token, req.Port, false, hosts)
@@ -250,6 +246,50 @@ func (app *App) agentEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"name": req.Name, "reachable": reachable})
+}
+
+// replacedBy is the computer this installer run takes the place of, if any.
+// Knowing its token proves it is the same one. A matching name alone counts
+// only when the old agent no longer answers, as after a reinstall: a name is
+// just a label, and two computers can have the same one.
+func (app *App) replacedBy(ctx context.Context, mine []*Machine, req enrollRequest) *Machine {
+	var named *Machine
+	for _, m := range mine {
+		if m.Role != "full" {
+			continue
+		}
+		if tok, err := app.store.AgentToken(m); err == nil && tok == req.Token {
+			return m
+		}
+		if strings.EqualFold(m.Name, req.Name) {
+			named = m
+		}
+	}
+	if named == nil || named.UseTLS {
+		return nil
+	}
+	if ag, err := app.store.Agent(named); err == nil {
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		if _, err := ag.Health(ctx); err == nil {
+			return nil
+		}
+	}
+	return named
+}
+
+// freeName is name, or name (2), (3)... if another computer has it.
+func (app *App) freeName(name string) string {
+	all, _ := app.store.AllMachines()
+	taken := map[string]bool{}
+	for _, m := range all {
+		taken[strings.ToLower(m.Name)] = true
+	}
+	free := name
+	for i := 2; taken[strings.ToLower(free)]; i++ {
+		free = fmt.Sprintf("%s (%d)", name, i)
+	}
+	return free
 }
 
 func (app *App) insertEnrolled(userID int64, req enrollRequest, host, encToken, status string) error {

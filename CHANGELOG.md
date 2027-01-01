@@ -3,6 +3,34 @@
 All notable changes to LANHub are recorded here. Versioned as
 `major.minor.patch.build`.
 
+## [1.20.3.0] - 2027-01-01
+
+Fixes from a QA and security review. **Update the hub, LANHub Media and the agents** (Agents page). If you use
+Docker Compose, copy the new `MEDIA_SOURCE_ORIGIN` line from `docker-compose.yml` too.
+
+### Your files
+- **Mirror sync could delete good files** when a folder couldn't be read or held more than 5,000 files. A run now
+  stops unless both sides were listed completely (up to 100,000 files).
+- Sync copies each file beside the old one and swaps it in only once it is complete. Uploads and copies on a computer
+  do the same, so an interrupted one leaves the existing file as it was.
+- A changed file now updates when computers send directly to each other.
+- A mirror to Windows no longer deletes a file whose name differs only in capital letters from one just copied.
+
+### Security
+- An agent limited with `allowed_roots` can no longer be led outside them through links.
+- A sync rule pauses when the person who set it up loses access to either computer, and rules are shown only to
+  people who can see both.
+- Running the installer again no longer takes over another computer that has the same name, or turns HTTPS off.
+- Direct transfers check the source computer's certificate.
+- Cookies are marked Secure over HTTPS.
+- People who aren't administrators can't point the hub at itself, or their Monita or ntfy connection at an address
+  on your network (set `LANHUB_ALLOW_USER_PRIVATE=true` to allow the latter).
+- **A new install asks for a setup code** before creating the first account. The installer shows it; with Docker it
+  is in `docker compose logs hub`.
+- Video preview links stop working when the person loses access, LANHub Media reads only from its hub, and the agent
+  and converter limit request sizes and simultaneous work. Both containers now report their health.
+- Agent 1.7.2.
+
 ## [1.20.2.0] - 2026-12-31
 
 - **Security:** LANHub Media now ships on Alpine 3.24 with its updates applied and ffmpeg 8.1, fixing most of the

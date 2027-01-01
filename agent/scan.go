@@ -240,7 +240,7 @@ func (j *scanJob) usage(dir string) ([]usageEntry, error) {
 // quickHash reads the start and end of a file: enough to rule most
 // same-sized files apart without reading them whole.
 func quickHash(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := fsOpen(path)
 	if err != nil {
 		return "", err
 	}

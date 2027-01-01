@@ -111,18 +111,18 @@ func (app *App) loadSession(w http.ResponseWriter, r *http.Request) *Session {
 			app.store.db.Exec(`DELETE FROM go_sessions WHERE id = ?`, id)
 		}
 	}
-	return app.newSession(w, false)
+	return app.newSession(w, r, false)
 }
 
-func (app *App) newSession(w http.ResponseWriter, remember bool) *Session {
+func (app *App) newSession(w http.ResponseWriter, r *http.Request, remember bool) *Session {
 	tok := randomToken(32)
 	s := &Session{ID: hashToken(tok), CSRF: randomToken(24), Remember: remember, Data: map[string]any{}, dirty: true}
-	app.setSessionCookie(w, tok, remember)
+	app.setSessionCookie(w, r, tok, remember)
 	return s
 }
 
-func (app *App) setSessionCookie(w http.ResponseWriter, tok string, remember bool) {
-	c := &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode}
+func (app *App) setSessionCookie(w http.ResponseWriter, r *http.Request, tok string, remember bool) {
+	c := &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: overHTTPS(r)}
 	if remember {
 		c.MaxAge = int(sessionRemember.Seconds())
 	}
@@ -164,7 +164,7 @@ func (app *App) saveSession(s *Session) {
 func (app *App) login(w http.ResponseWriter, r *http.Request, old *Session, userID int64, remember bool) *Session {
 	app.store.db.Exec(`DELETE FROM go_sessions WHERE id = ?`, old.ID)
 	old.dirty = false // don't let the request's deferred save bring it back
-	s := app.newSession(w, remember)
+	s := app.newSession(w, r, remember)
 	s.UserID = userID
 	s.Remember = remember
 	app.saveSession(s)

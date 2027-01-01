@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 type AgentError struct {
@@ -49,21 +48,52 @@ func resolvePath(raw string) (string, error) {
 	}
 	abs = filepath.Clean(abs)
 
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = resolved
-	}
-
+	resolved, err := realPath(abs)
 	if len(allowedRoots) == 0 {
-		return abs, nil
+		if err != nil {
+			return abs, nil // unlimited: the file operation reports what's wrong
+		}
+		return resolved, nil
 	}
+	if err != nil {
+		return "", newError(403, "Path %s can't be checked against the allowed roots.", abs)
+	}
+	if _, ok := rootOf(resolved); ok {
+		return resolved, nil
+	}
+	return "", newError(403, "Path %s is outside the allowed roots.", resolved)
+}
 
+// realPath follows every link in a path, including the folders above a file
+// that doesn't exist yet. A link that leads nowhere is an error: comparing the
+// text of such a path would say nothing about where a write would land.
+func realPath(abs string) (string, error) {
+	rest := ""
+	for dir := abs; ; {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err == nil {
+			return filepath.Join(resolved, rest), nil
+		}
+		if _, lerr := os.Lstat(dir); lerr == nil || !os.IsNotExist(lerr) {
+			return "", err
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", err
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+		dir = parent
+	}
+}
+
+// rootOf is the allowed root that holds path, by name.
+func rootOf(path string) (string, bool) {
 	for _, root := range allowedRoots {
-		if abs == root || strings.HasPrefix(abs, root+string(filepath.Separator)) {
-			return abs, nil
+		if within(path, root) {
+			return root, true
 		}
 	}
-
-	return "", newError(403, "Path %s is outside the allowed roots.", abs)
+	return "", false
 }
 
 func directorySize(path string) int64 {

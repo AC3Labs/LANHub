@@ -37,15 +37,15 @@ func isPartialName(name string) bool { return strings.HasPrefix(name, partialPre
 // ---- the pass (source side) ----
 
 type passFields struct {
-	V       int    `json:"v"`
-	Job     int64  `json:"job"`
-	File    int    `json:"file"`
-	Path    string `json:"path"`
-	Size    int64  `json:"size"`
-	Mtime   string `json:"mtime"`
+	V       int      `json:"v"`
+	Job     int64    `json:"job"`
+	File    int      `json:"file"`
+	Path    string   `json:"path"`
+	Size    int64    `json:"size"`
+	Mtime   string   `json:"mtime"`
 	Holders []string `json:"holders"`
-	Expires int64  `json:"expires"`
-	Nonce   string `json:"nonce"`
+	Expires int64    `json:"expires"`
+	Nonce   string   `json:"nonce"`
 }
 
 func (p passFields) key() string { return fmt.Sprintf("%d/%d", p.Job, p.File) }
@@ -231,7 +231,7 @@ func handleHash(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"path": filePath, "sha256": sum})
 		return
 	}
-	f, err := os.Open(filePath)
+	f, err := fsOpen(filePath)
 	if err != nil {
 		writeError(w, 404, filePath+" is not a file.")
 		return
@@ -272,6 +272,7 @@ type fetchJob struct {
 	Source   string `json:"-"`
 	pass     string
 	insecure bool
+	pin      string
 	Dest     string `json:"destination"`
 	partial  string
 	Size     int64   `json:"size"`
@@ -346,20 +347,31 @@ func sweepStalePartials(dir string) {
 		}
 		p := filepath.Join(dir, e.Name())
 		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > 24*time.Hour && !fetches.usesPartial(p) {
-			os.Remove(p)
+			fsRemove(p)
 		}
 	}
 }
 
 var fetchDialer = &net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}
 
-func fetchClient(insecure bool) *http.Client {
-	return &http.Client{Transport: &http.Transport{
-		DialContext: fetchDialer.DialContext,
-		// Agents serve self-signed certificates; the hub only asks for this
-		// when the source is on a private address.
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: insecure},
-	}}
+// fetchClient checks the source's certificate. Agents serve self-signed ones,
+// so for those the hub says which certificate it has seen there (pin) and only
+// that one is accepted. insecure without a pin comes from an older hub.
+func fetchClient(insecure bool, pin string) *http.Client {
+	cfg := &tls.Config{InsecureSkipVerify: insecure}
+	if pin != "" {
+		cfg.InsecureSkipVerify = true // no authority signed it: VerifyConnection checks the pin instead
+		cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) > 0 {
+				sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
+				if strings.EqualFold(hex.EncodeToString(sum[:]), pin) {
+					return nil
+				}
+			}
+			return errors.New("the source's certificate isn't the one the hub knows")
+		}
+	}
+	return &http.Client{Transport: &http.Transport{DialContext: fetchDialer.DialContext, TLSClientConfig: cfg}}
 }
 
 // --- POST /api/fetches ---
@@ -371,6 +383,7 @@ func handleCreateFetch(w http.ResponseWriter, r *http.Request) {
 		Destination string `json:"destination"`
 		Size        int64  `json:"size"`
 		Insecure    bool   `json:"insecure"`
+		CertSHA256  string `json:"cert_sha256"`
 	}
 	if err := decodeBody(r, &body); err != nil {
 		writeError(w, 400, "invalid request body.")
@@ -395,7 +408,7 @@ func handleCreateFetch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, dest+" already exists.")
 		return
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := fsMkdirAll(dir, 0755); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
@@ -403,7 +416,7 @@ func handleCreateFetch(w http.ResponseWriter, r *http.Request) {
 
 	id := randomHex(16)
 	partial := filepath.Join(dir, partialPrefix+id)
-	out, err := os.OpenFile(partial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	out, err := fsOpenFile(partial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if err != nil {
 		writeError(w, 500, err.Error())
 		return
@@ -411,7 +424,7 @@ func handleCreateFetch(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &fetchJob{
-		ID: id, Source: body.SourceURL, pass: body.Pass, insecure: body.Insecure,
+		ID: id, Source: body.SourceURL, pass: body.Pass, insecure: body.Insecure, pin: body.CertSHA256,
 		Dest: dest, partial: partial, Size: body.Size, Status: "fetching",
 		cancel: cancel, done: make(chan struct{}),
 	}
@@ -470,7 +483,7 @@ func (f *fetchJob) run(ctx context.Context, out *os.File) {
 		}
 		f.Error = &msg
 		f.Status = "error"
-		os.Remove(f.partial)
+		fsRemove(f.partial)
 		logActivity("FETCH", f.Dest, 500, f.Source)
 		return
 	}
@@ -494,7 +507,7 @@ func (f *fetchJob) pull(ctx context.Context, out *os.File, h hash.Hash, offset i
 	if offset > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
-	resp, err := fetchClient(f.insecure).Do(req)
+	resp, err := fetchClient(f.insecure, f.pin).Do(req)
 	if err != nil {
 		return offset, err
 	}
@@ -616,7 +629,7 @@ func handleCommitFetch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, f.Dest+" already exists.")
 		return
 	}
-	if err := os.Rename(f.partial, f.Dest); err != nil {
+	if err := fsRename(f.partial, f.Dest); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	}
@@ -642,6 +655,6 @@ func handleAbortFetch(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	f.cancel()
 	<-f.done
-	os.Remove(f.partial)
+	fsRemove(f.partial)
 	writeJSON(w, 200, f.snapshot())
 }

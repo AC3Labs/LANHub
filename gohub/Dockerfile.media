@@ -23,4 +23,5 @@ COPY --from=build /lanhub-media /usr/local/bin/lanhub-media
 USER 65532
 ENV MEDIA_LISTEN=:8960
 EXPOSE 8960
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s CMD wget -q -O /dev/null "http://127.0.0.1:${MEDIA_LISTEN##*:}/healthz" || exit 1
 ENTRYPOINT ["/usr/local/bin/lanhub-media"]

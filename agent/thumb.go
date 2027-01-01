@@ -164,7 +164,7 @@ func shrink(src image.Image, max, orientation int) *image.RGBA {
 }
 
 func makeThumb(path string) ([]byte, error) {
-	f, err := os.Open(path)
+	f, err := fsOpen(path)
 	if err != nil {
 		return nil, newError(404, "%s can't be read.", path)
 	}

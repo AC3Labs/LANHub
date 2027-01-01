@@ -59,7 +59,7 @@ func (app *App) ntfySend(ctx context.Context, link ntfyLink, a alert) error {
 	if link.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+link.Token)
 	}
-	resp, err := app.selfHosted.Do(req)
+	resp, err := app.clientFor(req.Context()).Do(req)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
@@ -102,6 +102,7 @@ func (app *App) deliverNtfy(userID int64, a alert) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	ctx = app.forUser(ctx, userID)
 	err := app.ntfySend(ctx, link, a)
 	msg := ""
 	if err != nil {
@@ -152,7 +153,7 @@ func (app *App) apiNtfyConnect(w http.ResponseWriter, r *http.Request) {
 	if !app.ntfyTries(w, u.ID) {
 		return
 	}
-	if err := app.ntfySend(r.Context(), link, alert{Kind: "test", Title: app.cfg.AppName + " is connected", Body: "Your alerts will show up here.", URL: "/notifications"}); err != nil {
+	if err := app.ntfySend(app.forUser(r.Context(), u.ID), link, alert{Kind: "test", Title: app.cfg.AppName + " is connected", Body: "Your alerts will show up here.", URL: "/notifications"}); err != nil {
 		fail(http.StatusBadGateway, "Couldn't connect: "+err.Error()+".")
 		return
 	}

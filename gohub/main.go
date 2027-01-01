@@ -21,6 +21,9 @@ func main() {
 		return
 	}
 	cfg := loadConfig()
+	if len(os.Args) == 2 && os.Args[1] == "--healthcheck" {
+		os.Exit(healthcheck(cfg.Listen))
+	}
 	// A newer hub installed from Settings → Updates takes over from here.
 	if bin := stagedHubToRun(hubUpdateDir(cfg.DBPath), hubVersion, len(os.Args) > 1); bin != "" {
 		if err := execStaged(bin); err != nil {

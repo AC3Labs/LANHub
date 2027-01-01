@@ -113,7 +113,8 @@ Nothing else needs to be installed first.
    computers on your network in.
 4. When it says **LANHub is installed and running**, open the address it
    shows (like `http://192.168.1.20:8949`) in a web browser on any computer
-   on your network. Create your admin account there, and LANHub walks you
+   on your network. Enter the **setup code** the installer shows, create your
+   admin account, and LANHub walks you
    through setting up an authenticator app on your phone.
 
 That's all. LANHub starts by itself whenever the computer starts. Then go
@@ -174,7 +175,8 @@ app and paste in the contents of
 `http://<your-server's-IP>:8949`. To use a domain instead, add it in
 your platform's domain settings, pointing at service `hub`, port `8000`.
 
-The first time you open it you'll see a setup screen. Create your account
+The first time you open it you'll see a setup screen. It asks for a setup
+code, which `docker compose logs hub` shows. Create your account
 there and you're logged in as the admin. Every login after that asks for a
 one-time code, so it takes you straight to setting up an **authenticator
 app**: scan a QR code with Google Authenticator, Microsoft Authenticator,
@@ -310,6 +312,8 @@ working; updating them to 1.2.0 makes seeking in big videos faster.
   you don't. See `agent/README.md`.
 - The browser talks to the hub over plain HTTP too, unless you put it
   behind a reverse proxy with HTTPS.
+- The old `ghcr.io/ac3labs/lanhub:latest` image (the previous PHP hub) is no
+  longer updated and has known flaws. Move to the `:hub` and `:media` images.
 - Agent updates pushed from the hub must be signed with LANHub's release
   key (Ed25519; the public half is built into the agent). Builds of your own
   bundle their agents unsigned, so they can install agents but not push

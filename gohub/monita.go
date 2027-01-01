@@ -40,20 +40,25 @@ type monitaLink struct {
 // newSelfHostedClient allows addresses on the local network, where Monita and
 // ntfy often run, but not link-local ones (cloud metadata services live there). It
 // never follows redirects, which would carry the token somewhere else.
-func newSelfHostedClient() *http.Client {
+func newSelfHostedClient(publicOnly bool) *http.Client {
 	dialer := &net.Dialer{Timeout: 5 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)
 		if err != nil {
 			return err
 		}
-		if ip := net.ParseIP(host); ip == nil || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
+		if ip := net.ParseIP(host); ip == nil || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() || publicOnly && (ip.IsPrivate() || ip.IsLoopback() || cgnat.Contains(ip)) {
 			return fmt.Errorf("%s isn't an address a server can be at", host)
 		}
 		return nil
 	}}
+	// Through a proxy only the proxy's address would be checked.
+	proxy := http.ProxyFromEnvironment
+	if publicOnly {
+		proxy = nil
+	}
 	return &http.Client{
 		Timeout:       10 * time.Second,
-		Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: dialer.DialContext, ForceAttemptHTTP2: true},
+		Transport:     &http.Transport{Proxy: proxy, DialContext: dialer.DialContext, ForceAttemptHTTP2: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
@@ -108,7 +113,7 @@ func (app *App) monitaCall(ctx context.Context, method, address string, header h
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := app.selfHosted.Do(req)
+	resp, err := app.clientFor(req.Context()).Do(req)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {
@@ -216,6 +221,7 @@ func (app *App) deliverMonita(userID int64, a alert) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	ctx = app.forUser(ctx, userID)
 	err := app.monitaSend(ctx, link, a)
 	msg := ""
 	if err != nil {
@@ -250,6 +256,7 @@ func (app *App) apiMonitaConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userFrom(r)
+	r = r.WithContext(app.forUser(r.Context(), u.ID))
 	// So the hub can't be used to guess passwords.
 	key := fmt.Sprintf("monita:%d", u.ID)
 	if locked, secs := app.limiter.TooMany(key); locked {

@@ -134,16 +134,20 @@ func zipExtract(files []*zip.File, chosen []string, base, dest string) (int, err
 	n := 0
 	for _, j := range jobs {
 		if j.f.FileInfo().IsDir() {
-			if err := os.MkdirAll(j.target, 0755); err != nil {
+			// Checked before anything is made: a link already there mustn't lead outside.
+			if _, err := resolvePath(j.target); err != nil {
+				return n, err
+			}
+			if err := fsMkdirAll(j.target, 0755); err != nil {
 				return n, err
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(j.target), 0755); err != nil {
-			return n, err
-		}
 		// A link already in the destination mustn't lead the file elsewhere.
 		if _, err := resolvePath(filepath.Dir(j.target)); err != nil {
+			return n, err
+		}
+		if err := fsMkdirAll(filepath.Dir(j.target), 0755); err != nil {
 			return n, err
 		}
 		if err := extractOne(j.f, j.target); err != nil {
@@ -160,7 +164,7 @@ func extractOne(f *zip.File, target string) error {
 		return err
 	}
 	defer src.Close()
-	dst, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	dst, err := fsOpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
 	}
@@ -169,11 +173,11 @@ func extractOne(f *zip.File, target string) error {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(target)
+		fsRemove(target)
 		return err
 	}
 	if !f.Modified.IsZero() {
-		os.Chtimes(target, f.Modified, f.Modified)
+		fsChtimes(target, f.Modified)
 	}
 	return nil
 }
@@ -183,11 +187,12 @@ func zipCreate(sources []string, dest string) error {
 	if _, err := os.Lstat(dest); err == nil {
 		return newError(409, "%s already exists.", dest)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), partialPrefix+"zip-*")
+	tmpName := filepath.Join(filepath.Dir(dest), partialPrefix+"zip-"+randomHex(8))
+	tmp, err := fsOpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return newError(500, "%s", err)
 	}
-	defer os.Remove(tmp.Name())
+	defer fsRemove(tmpName)
 	defer tmp.Close()
 	z := zip.NewWriter(tmp)
 	seen := map[string]bool{}
@@ -232,7 +237,7 @@ func zipCreate(sources []string, dest string) error {
 			if err != nil || d.IsDir() {
 				return err
 			}
-			f, err := os.Open(p)
+			f, err := fsOpen(p)
 			if err != nil {
 				return err
 			}
@@ -258,7 +263,7 @@ func zipCreate(sources []string, dest string) error {
 	if _, err := os.Lstat(dest); err == nil {
 		return newError(409, "%s already exists.", dest)
 	}
-	return os.Rename(tmp.Name(), dest)
+	return fsRename(tmpName, dest)
 }
 
 func zipRoutes(mux *http.ServeMux) {

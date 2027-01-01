@@ -14,7 +14,7 @@ import (
 )
 
 func agentFeatures() []string {
-	features := []string{"range", "fetch", "self-update", "trash", "zip", "index", "thumb", "scan"}
+	features := []string{"range", "fetch", "self-update", "trash", "zip", "index", "thumb", "scan", "replace", "pinned-fetch"}
 	if canUninstall() {
 		features = append(features, "uninstall")
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"crypto/rand"
+	"net"
 	"net/http"
 	"net/mail"
 	"net/url"
@@ -375,6 +376,16 @@ func (app *App) doSetup(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(r.PostFormValue("email")))
 	pw, confirm := r.PostFormValue("password"), r.PostFormValue("password_confirmation")
 	errs := map[string]string{}
+	key := "setup|" + r.RemoteAddr
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		key = "setup|" + host
+	}
+	if locked, _ := app.limiter.TooMany(key); locked {
+		errs["setup_code"] = "Too many tries. Wait a few minutes."
+	} else if !app.setupCodeMatches(r.PostFormValue("setup_code")) {
+		app.limiter.Hit(key)
+		errs["setup_code"] = "That isn't the setup code. It's in the hub's log, and in the file setup-code beside its database."
+	}
 	if name == "" {
 		errs["name"] = "The name field is required."
 	}
@@ -390,13 +401,15 @@ func (app *App) doSetup(w http.ResponseWriter, r *http.Request) {
 		app.render(w, r, http.StatusUnprocessableEntity, "setup", "Set up LANHub", map[string]any{"Errors": errs, "Name": name, "Email": email})
 		return
 	}
-	res, err := app.store.db.Exec(`INSERT INTO users (name, email, password, is_admin, email_verified_at, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)`,
-		name, email, hashPassword(pw), nowDB(), nowDB(), nowDB())
+	id, won, err := app.createFirstAdmin(name, email, hashPassword(pw))
 	if err != nil {
 		app.errorPage(w, r, 500, "Couldn't create the account.")
 		return
 	}
-	id, _ := res.LastInsertId()
+	if !won {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	// Same trust boundary as the PHP hub: the very first account logs in
 	// straight away, since no code could reach it yet.
 	if app.store.Setting("public_url") == "" && app.cfg.AppURL == "" {

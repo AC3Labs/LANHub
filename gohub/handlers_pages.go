@@ -388,7 +388,7 @@ func (app *App) loadRules(machineIDs []string) []syncRule {
 	rows, err := app.store.db.Query(`SELECT s.id, s.name, s.source_machine_id, s.destination_machine_id, s.source_path, s.destination_path,
 		sm.name, sm.color, dm.name, dm.color, s.direction, s.interval_minutes, s.enabled, s.has_conflict, coalesce(s.last_error, ''), s.last_run_at
 		FROM sync_rules s JOIN machines sm ON sm.id = s.source_machine_id JOIN machines dm ON dm.id = s.destination_machine_id
-		WHERE s.destination_machine_id IN (` + in + `) OR s.source_machine_id IN (` + in + `) ORDER BY s.name`)
+		WHERE s.destination_machine_id IN (` + in + `) AND s.source_machine_id IN (` + in + `) ORDER BY s.name`)
 	if err != nil {
 		return nil
 	}
@@ -483,8 +483,8 @@ func (app *App) saveSyncRule(w http.ResponseWriter, r *http.Request) {
 	now := nowDB()
 	if f.ID > 0 {
 		app.store.db.Exec(`UPDATE sync_rules SET name=?, source_machine_id=?, source_path=?, destination_machine_id=?, destination_path=?,
-			direction=?, interval_minutes=?, enabled=?, updated_at=? WHERE id=?`,
-			f.Name, f.SrcID, f.SrcPath, f.DstID, f.DstPath, f.Direction, f.Interval, f.Enabled, now, f.ID)
+			direction=?, interval_minutes=?, enabled=?, created_by=?, last_error=NULL, updated_at=? WHERE id=?`,
+			f.Name, f.SrcID, f.SrcPath, f.DstID, f.DstPath, f.Direction, f.Interval, f.Enabled, u.ID, now, f.ID)
 	} else {
 		app.store.db.Exec(`INSERT INTO sync_rules (name, source_machine_id, source_path, destination_machine_id, destination_path, direction,
 			interval_minutes, enabled, has_conflict, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,

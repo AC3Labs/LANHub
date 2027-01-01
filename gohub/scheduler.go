@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -109,20 +110,32 @@ type fileInfo struct {
 	Size                     *int64
 }
 
-// listFilesRecursive walks a tree with /api/list, breadth first, capped at
-// maxEntries, with relative paths normalised to "/" (AgentClient).
-func listFilesRecursive(ctx context.Context, ag *AgentClient, root, sep string, maxEntries int) map[string]fileInfo {
+// A sync copies each file under a name starting with this, and gives it the
+// real name only once all of it is there.
+const syncPartialPrefix = ".lanhub-sync-"
+
+// More files than this and a rule refuses to run, since it couldn't know what
+// is missing from a list that was cut short.
+var maxSyncFiles = 100_000
+
+// listFilesRecursive walks a tree with /api/list, breadth first, with relative
+// paths normalised to "/" (AgentClient). The list is complete or it is an
+// error: a mirror deletes what isn't in it.
+func listFilesRecursive(ctx context.Context, ag *AgentClient, root, sep string) (map[string]fileInfo, error) {
 	out := map[string]fileInfo{}
 	queue := []string{root}
 	prefix := strings.TrimRight(root, sep)
-	for len(queue) > 0 && len(out) < maxEntries {
+	for len(queue) > 0 {
 		dir := queue[0]
 		queue = queue[1:]
 		entries, err := ag.List(ctx, dir)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("couldn't read %s: %w", dir, err)
 		}
 		for _, e := range entries {
+			if strings.HasPrefix(e.Name, syncPartialPrefix) {
+				continue
+			}
 			if e.Type == "dir" {
 				queue = append(queue, e.Path)
 				continue
@@ -130,12 +143,12 @@ func listFilesRecursive(ctx context.Context, ag *AgentClient, root, sep string, 
 			rel := strings.TrimLeft(strings.TrimPrefix(e.Path, prefix), sep)
 			rel = strings.ReplaceAll(rel, sep, "/")
 			out[rel] = fileInfo{Relative: rel, Path: e.Path, Size: e.Size, Modified: e.Modified}
-			if len(out) >= maxEntries {
-				break
-			}
+		}
+		if len(out) > maxSyncFiles || len(queue) > maxSyncFiles {
+			return nil, fmt.Errorf("%s holds more than %d files, too many for one rule; split it into rules for its folders", root, maxSyncFiles)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func sameSize(a, b *int64) bool {
@@ -147,7 +160,7 @@ func sameSize(a, b *int64) bool {
 
 func (app *App) runSyncRules(ctx context.Context) {
 	rows, err := app.store.db.Query(`SELECT id, source_machine_id, destination_machine_id, source_path, destination_path, direction, interval_minutes, last_run_at,
-		name, coalesce(last_error, ''), has_conflict
+		name, coalesce(last_error, ''), has_conflict, coalesce(created_by, 0)
 		FROM sync_rules WHERE enabled = 1`)
 	if err != nil {
 		return
@@ -160,12 +173,13 @@ func (app *App) runSyncRules(ctx context.Context) {
 		lastRun            *time.Time
 		name, lastError    string
 		hadConflict        bool
+		owner              int64
 	}
 	var rules []rule
 	for rows.Next() {
 		var r rule
 		var last nullStr
-		if rows.Scan(&r.id, &r.src, &r.dst, &r.srcPath, &r.dstPath, &r.direction, &r.interval, &last, &r.name, &r.lastError, &r.hadConflict) == nil {
+		if rows.Scan(&r.id, &r.src, &r.dst, &r.srcPath, &r.dstPath, &r.direction, &r.interval, &last, &r.name, &r.lastError, &r.hadConflict, &r.owner) == nil {
 			r.lastRun = parseDBTime(last.NullString)
 			rules = append(rules, r)
 		}
@@ -173,6 +187,13 @@ func (app *App) runSyncRules(ctx context.Context) {
 	rows.Close()
 	for _, r := range rules {
 		if r.lastRun != nil && time.Now().Before(r.lastRun.Add(time.Duration(r.interval)*time.Minute)) {
+			continue
+		}
+		if !app.ruleStillAllowed(r.owner, r.src, r.dst) {
+			const why = "Paused: the person who set this up no longer has access to both computers. Someone who does can save it again."
+			app.store.db.Exec(`UPDATE sync_rules SET enabled = 0, last_error = ?, updated_at = ? WHERE id = ?`, why, nowDB(), r.id)
+			log.Printf("sync rule #%d paused: its owner no longer has access", r.id)
+			app.notifyMachine(r.dst, alert{Kind: "sync", Title: "Sync rule paused: " + r.name, Body: why, URL: "/sync-rules"})
 			continue
 		}
 		conflict, err := app.runRule(ctx, r.src, r.dst, r.srcPath, r.dstPath, r.direction)
@@ -190,6 +211,13 @@ func (app *App) runSyncRules(ctx context.Context) {
 				Body: "A file changed on the destination during the run, so it was left alone.", URL: "/sync-rules"})
 		}
 	}
+}
+
+// ruleStillAllowed checks, at each run, what was checked when the rule was
+// saved: its owner can still read the source and change the destination.
+func (app *App) ruleStillAllowed(owner, src, dst int64) bool {
+	u, err := app.store.UserByID(owner)
+	return err == nil && !u.IsPending() && app.store.CanAccess(owner, src, "read_only") && app.store.CanAccess(owner, dst, "full")
 }
 
 // runRule copies new or changed files; mirror rules also delete extras. A
@@ -213,29 +241,32 @@ func (app *App) runRule(ctx context.Context, srcID, dstID int64, srcPath, dstPat
 		return false, err
 	}
 	sep := dst.Separator()
-	srcFiles := listFilesRecursive(ctx, sa, srcPath, src.Separator(), 5000)
-	dstFiles := listFilesRecursive(ctx, da, dstPath, sep, 5000)
-	fresh := map[string]map[string]Entry{}
-	freshEntry := func(path string) *Entry {
-		dir := path
-		if i := strings.LastIndex(path, sep); i > 0 {
-			dir = strings.TrimRight(path[:i], sep)
+	srcFiles, err := listFilesRecursive(ctx, sa, srcPath, src.Separator())
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", src.Name, err)
+	}
+	dstFiles, err := listFilesRecursive(ctx, da, dstPath, sep)
+	if err != nil {
+		// A destination that doesn't exist yet is simply empty.
+		if _, rootErr := da.List(ctx, dstPath); agentStatus(rootErr) != http.StatusNotFound {
+			return false, fmt.Errorf("%s: %w", dst.Name, err)
 		}
-		if dir == "" {
-			dir = sep
+		dstFiles = map[string]fileInfo{}
+	}
+	health, err := da.Health(ctx)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", dst.Name, err)
+	}
+	canReplace := health.Has("replace")
+
+	// changed says the destination's file is no longer what this run listed.
+	// If that can't be found out, it counts as changed.
+	changed := func(path string, was fileInfo) (bool, error) {
+		f, err := entryAt(ctx, da, path, sep)
+		if err != nil {
+			return true, err
 		}
-		if _, ok := fresh[dir]; !ok {
-			fresh[dir] = map[string]Entry{}
-			if list, err := da.List(ctx, dir); err == nil {
-				for _, e := range list {
-					fresh[dir][e.Path] = e
-				}
-			}
-		}
-		if e, ok := fresh[dir][path]; ok {
-			return &e
-		}
-		return nil
+		return f != nil && (!sameSize(f.Size, was.Size) || f.Modified != was.Modified), nil
 	}
 	conflict := false
 	for rel, sf := range srcFiles {
@@ -245,32 +276,84 @@ func (app *App) runRule(ctx context.Context, srcID, dstID int64, srcPath, dstPat
 			continue
 		}
 		if has {
-			if f := freshEntry(target); f != nil && (!sameSize(f.Size, existing.Size) || f.Modified != existing.Modified) {
+			if c, err := changed(target, existing); err != nil {
+				return conflict, err
+			} else if c {
 				conflict = true
 				continue
 			}
 		}
+		dir, name := splitDir(target, sep)
+		temp := strings.TrimRight(dir, sep) + sep + syncPartialPrefix + randomToken(6) + "-" + clip(name, 100)
+		discard := func() { da.Delete(context.WithoutCancel(ctx), temp) }
 		if src.ID == dst.ID {
-			dir, _ := splitDir(target, sep)
 			da.Mkdir(ctx, dir)
-			if has {
-				da.Delete(ctx, target)
-			}
-			if err := sa.Copy(ctx, sf.Path, target); err != nil {
-				return conflict, err
-			}
-			continue
+			err = sa.Copy(ctx, sf.Path, temp)
+		} else {
+			err = app.relays.RunSync(src, sf.Path, dst, temp)
+			app.store.db.Exec(`UPDATE relay_transfers SET destination_path = ? WHERE destination_path = ?`, target, temp)
 		}
-		if err := app.relays.RunSync(src, sf.Path, dst, target); err != nil {
+		if err != nil {
+			discard()
+			return conflict, err
+		}
+		got, err := entryAt(ctx, da, temp, sep)
+		if err != nil || got == nil || (sf.Size != nil && !sameSize(got.Size, sf.Size)) {
+			discard()
+			return conflict, fmt.Errorf("the copy of %s didn't arrive whole, so nothing was replaced", rel)
+		}
+		if has {
+			// Looked at again: copying a big file takes a while.
+			if c, err := changed(target, existing); err != nil || c {
+				discard()
+				if err != nil {
+					return conflict, err
+				}
+				conflict = true
+				continue
+			}
+		}
+		switch {
+		case has && canReplace:
+			err = da.Replace(ctx, temp, target)
+		case has: // an older agent: the new copy is already complete beside it
+			if err = da.Delete(ctx, target); err == nil {
+				if err = da.Rename(ctx, temp, name); err != nil {
+					return conflict, fmt.Errorf("the new %s is on %s as %s, but couldn't be given its name: %w", rel, dst.Name, temp, err)
+				}
+			}
+		default:
+			err = da.Rename(ctx, temp, name)
+		}
+		if err != nil {
+			discard()
+			if agentStatus(err) == http.StatusConflict {
+				conflict = true
+				continue
+			}
 			return conflict, err
 		}
 	}
 	if direction == "mirror" {
+		// Windows treats Report and report as one file: never delete a name
+		// that only differs that way from one just copied.
+		fold := func(rel string) string {
+			if dst.OS == "windows" {
+				return strings.ToLower(rel)
+			}
+			return rel
+		}
+		keep := map[string]bool{}
+		for rel := range srcFiles {
+			keep[fold(rel)] = true
+		}
 		for rel, df := range dstFiles {
-			if _, ok := srcFiles[rel]; ok {
+			if keep[fold(rel)] {
 				continue
 			}
-			if f := freshEntry(df.Path); f != nil && (!sameSize(f.Size, df.Size) || f.Modified != df.Modified) {
+			if c, err := changed(df.Path, df); err != nil {
+				return conflict, err
+			} else if c {
 				conflict = true
 				continue
 			}
@@ -280,4 +363,22 @@ func (app *App) runRule(ctx context.Context, srcID, dstID int64, srcPath, dstPat
 		}
 	}
 	return conflict, nil
+}
+
+// entryAt is the file at path, nil if there isn't one.
+func entryAt(ctx context.Context, ag *AgentClient, path, sep string) (*Entry, error) {
+	dir, name := splitDir(path, sep)
+	list, err := ag.List(ctx, dir)
+	if err != nil {
+		if agentStatus(err) == http.StatusNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	for _, e := range list {
+		if e.Name == name {
+			return &e, nil
+		}
+	}
+	return nil, nil
 }
